@@ -1,0 +1,137 @@
+# Server verification
+
+Optional. Without it, the package only checks on the device. With it, your server
+judges the app and the device with Google's Play Integrity and Apple's App Attest,
+which are much harder to fake than a check inside the app.
+
+| Your server says | It decides | Android | iOS |
+|---|---|---|---|
+| `isAppGenuine` | `appIntegrity` | Yes | Yes |
+| `isFromStore` | `unofficialStore` | Yes | Leave it out |
+| `isDeviceGenuine` | `root`, `bootloader` and `emulator` | Yes | Leave it out |
+
+- `true` is `notDetected`, `false` is `detected`, and the local check does not run.
+- A missing answer leaves that threat to the local check. So on iOS the package
+  still looks for a jailbreak itself.
+- On Android 12 and older, `bootloader` is also checked locally when the device is
+  genuine, because Google does not need proof from the hardware there.
+- If there is no verdict at all, for example without a network, the local checks run
+  and `status.source` is `ThreatSource.fallback`.
+
+**Someone can block the network to cause the fallback, and a changed app can ignore
+any verdict.** So do not only show the result in the app: let the server refuse
+sensitive requests, such as payments, from a session without a recent good verdict.
+
+## In the app
+
+```dart
+security.configure(SecurityConfig(
+  serverVerification: ServerVerification(
+    androidCloudProjectNumber: 123456789012, // Leave out to skip Android
+    iosAppAttest: true, // Leave out to skip iOS
+    challenge: () => api.integrityChallenge(),
+    verify: (proof) async =>
+        ServerVerdict.fromJson(await api.verifyIntegrity(proof.toJson())),
+    onFailure: (error) => log('Local checks took over: $error'),
+  ),
+));
+```
+
+`verify` must throw if the server did not answer, and return `false` for a bad proof.
+Watch `onFailure`: a wrong project number, for example, only shows up there.
+
+`checkThreat` asks the server each time. `checkAllThreats` and `onThreat` use a
+verdict again for `reuseFor`, 10 minutes by default. Google allows 10,000 requests a
+day unless you ask for more.
+
+The first request after an install can be slow. If it passes `timeout`, 15 seconds by
+default, that check falls back, and the next one uses the verdict that came late.
+`onThreat` checks again when the app returns from the background.
+
+## Setup
+
+**Android:** in the Play Console, open the app's Play Integrity page and link a
+Google Cloud project that has the Play Integrity API. Use its project *number*. Your
+server needs a service account of that project. Only an app that Google Play
+distributes gets good verdicts, for example through an internal test. Debug builds
+are `detected`.
+
+**iOS:** add the App Attest capability in Xcode. Builds from Xcode use Apple's
+development environment, and builds from TestFlight and the App Store the production
+one. The Simulator does not have App Attest.
+
+## The challenge
+
+Return a new random text of at least 16 characters, such as 32 random bytes as
+base64url. Save it for a few minutes and accept it only once. The proof contains its
+SHA-256 hash: as base64 in `requestHash` on Android, and as `clientDataHash` on iOS.
+
+## Checking the proof
+
+The app sends this, where `type` is `playIntegrity`, `appAttestKey` or
+`appAttestAssertion`, and `keyId` is only there on iOS:
+
+```json
+{ "type": "playIntegrity", "challenge": "...", "token": "...", "keyId": "..." }
+```
+
+First check that the challenge is yours and was not used before.
+
+### Play Integrity
+
+Send the token to Google with the scope
+`https://www.googleapis.com/auth/playintegrity`:
+
+```
+POST https://playintegrity.googleapis.com/v1/PACKAGE_NAME:decodeIntegrityToken
+{ "integrity_token": "TOKEN" }
+```
+
+Do this only once for each token. Google empties the verdicts when it sees a token
+again, which would make a genuine device look bad.
+
+Then read `tokenPayloadExternal` from the answer. In Node.js:
+
+```js
+const { createHash } = require('node:crypto');
+
+function playIntegrityVerdict(payload, { packageName, challenge, now = Date.now() }) {
+  const request = payload.requestDetails ?? {};
+  const age = now - Number(request.timestampMillis);
+  const isOurs =
+    request.requestPackageName === packageName &&
+    request.requestHash === createHash('sha256').update(challenge).digest('base64') &&
+    age > -60_000 && age < 5 * 60_000;
+  if (!isOurs) return { isAppGenuine: false, isDeviceGenuine: false, isFromStore: false };
+
+  const app = payload.appIntegrity?.appRecognitionVerdict;
+  const license = payload.accountDetails?.appLicensingVerdict;
+  // Google leaves the list out when the device fails, so missing means false.
+  const device = payload.deviceIntegrity?.deviceRecognitionVerdict ?? [];
+  return {
+    isAppGenuine: { PLAY_RECOGNIZED: true, UNRECOGNIZED_VERSION: false }[app],
+    isFromStore: { LICENSED: true, UNLICENSED: false }[license],
+    isDeviceGenuine: device.includes('MEETS_DEVICE_INTEGRITY'),
+  };
+}
+```
+
+If you also publish outside Google Play, leave out `isFromStore`, and `isAppGenuine`
+too if another store signs the app with its own key. The local checks then use
+`androidStores` and `androidCertificateHashes`. Devices without Google Play, such as
+new Huawei phones, always use the local checks.
+
+### App Attest
+
+Use a maintained library, or follow
+[Apple's steps](https://developer.apple.com/documentation/devicecheck/validating-apps-that-connect-to-your-server).
+
+- **`appAttestKey`:** `token` is the attestation as base64. Verify it up to Apple's
+  App Attest root, with your team ID and bundle ID, and check that the key matches
+  `keyId`. Save the public key and the counter for this user.
+- **`appAttestAssertion`:** `token` is the assertion as base64. The signed client data
+  is the challenge. Verify it with the saved key, and check that the counter grew.
+
+Return `{ "isAppGenuine": true }` if all is well, and `false` if not. If you do not
+have the key, return `{}`: the local check decides this time, and the app registers a
+new key on the next check.

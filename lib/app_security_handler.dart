@@ -11,4 +11,5 @@ export 'src/screen_recording_status.dart';
 export 'src/screenshot_event.dart';
 export 'src/security_config.dart';
 export 'src/security_threat.dart';
+export 'src/server_verification.dart';
 export 'src/vpn_status.dart';

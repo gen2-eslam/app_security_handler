@@ -1,3 +1,4 @@
+import DeviceCheck
 import Flutter
 import LocalAuthentication
 import UIKit
@@ -356,5 +357,128 @@ private final class FakeStorage: DeviceStorage {
   func reset() {
     keychain = [:]
     file = nil
+  }
+}
+
+@MainActor
+final class AppAttestTests: XCTestCase {
+  private let service = FakeAttestService()
+  private let file = FileManager.default.temporaryDirectory.appendingPathComponent(
+    UUID().uuidString)
+  private lazy var attest = AppAttest(service: service, file: file)
+
+  override func tearDown() async throws {
+    try? FileManager.default.removeItem(at: file)
+  }
+
+  func testRegistersAKeyOnceAndThenSignsWithIt() async throws {
+    let first = try await attest.proof(for: "abc")
+    XCTAssertEqual(first.asMap["type"] as? String, "appAttestKey")
+    XCTAssertEqual(first.asMap["keyId"] as? String, "key1")
+    attest.setKey("key1", accepted: true)
+    // As after a restart of the app.
+    attest = AppAttest(service: service, file: file)
+    let second = try await attest.proof(for: "abc")
+    XCTAssertEqual(second.asMap["type"] as? String, "appAttestAssertion")
+    XCTAssertEqual(service.calls, ["generate", "attest key1", "assert key1"])
+    XCTAssertEqual(
+      service.hash?.base64EncodedString(), "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=")
+    let values = try file.resourceValues(forKeys: [.isExcludedFromBackupKey])
+    XCTAssertEqual(values.isExcludedFromBackup, true)
+  }
+
+  func testMakesANewKeyWhenTheServerRefusesIt() async throws {
+    _ = try await attest.proof(for: "abc")
+    attest.setKey("key1", accepted: false)
+    let next = try await attest.proof(for: "abc")
+    XCTAssertEqual(next.keyId, "key2")
+    attest.setKey("key1", accepted: false)
+    XCTAssertEqual(attest.savedKey?.id, "key2")
+  }
+
+  func testMakesANewKeyWhenTheOldOneIsGone() async throws {
+    attest.setKey("old", accepted: true)
+    service.assertError = DCError(.invalidKey)
+    let proof = try await attest.proof(for: "abc")
+    XCTAssertEqual(proof, AppAttest.Proof(isNewKey: true, keyId: "key1", object: Data("a".utf8)))
+  }
+
+  func testKeepsTheKeyWhenAnAssertionFailsOtherwise() async {
+    attest.setKey("old", accepted: true)
+    service.assertError = DCError(.unknownSystemFailure)
+    await assertFails(.unknownSystemFailure)
+    XCTAssertEqual(attest.savedKey, AppAttest.SavedKey(id: "old", isAccepted: true))
+  }
+
+  func testTriesTheSameKeyAgainOnlyWhenAppleWasAway() async throws {
+    service.attestErrors = [DCError(.serverUnavailable)]
+    await assertFails(.serverUnavailable)
+    let proof = try await attest.proof(for: "abc")
+    XCTAssertEqual(proof.keyId, "key1")
+
+    // The server never answered, and Apple does not attest the key twice.
+    service.attestErrors = [DCError(.invalidKey)]
+    let next = try await attest.proof(for: "abc")
+    XCTAssertEqual(next.keyId, "key2")
+
+    service.attestErrors = [DCError(.invalidInput)]
+    await assertFails(.invalidInput)
+    XCTAssertNil(attest.savedKey)
+  }
+
+  func testFailsWithoutAppAttest() async {
+    service.isSupported = false
+    await assertFails(.featureUnsupported)
+    XCTAssertEqual(service.calls, [])
+  }
+
+  func testTheSimulatorReportsAnErrorToDart() {
+    let plugin = AppSecurityHandlerPlugin(detectors: [])
+    let answered = expectation(description: "answered")
+    plugin.handle(
+      FlutterMethodCall(
+        methodName: "requestIntegrityProof", arguments: ["challenge": "0123456789abcdef"])
+    ) {
+      XCTAssertEqual(($0 as? FlutterError)?.code, "appAttest")
+      answered.fulfill()
+    }
+    waitForExpectations(timeout: 10)
+  }
+
+  private func assertFails(_ code: DCError.Code) async {
+    do {
+      _ = try await attest.proof(for: "abc")
+      XCTFail("There is a proof")
+    } catch {
+      XCTAssertEqual((error as? DCError)?.code, code)
+    }
+  }
+}
+
+private final class FakeAttestService: AttestService {
+  var isSupported = true
+  var assertError: DCError?
+  var attestErrors: [DCError] = []
+  var calls: [String] = []
+  var hash: Data?
+  private var keys = 0
+
+  func generateKey() async throws -> String {
+    calls.append("generate")
+    keys += 1
+    return "key\(keys)"
+  }
+
+  func attestKey(_ keyId: String, clientDataHash: Data) async throws -> Data {
+    calls.append("attest \(keyId)")
+    if !attestErrors.isEmpty { throw attestErrors.removeFirst() }
+    return Data("a".utf8)
+  }
+
+  func generateAssertion(_ keyId: String, clientDataHash: Data) async throws -> Data {
+    calls.append("assert \(keyId)")
+    hash = clientDataHash
+    if let assertError { throw assertError }
+    return Data("s".utf8)
   }
 }

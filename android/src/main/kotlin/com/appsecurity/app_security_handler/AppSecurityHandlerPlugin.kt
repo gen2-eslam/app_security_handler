@@ -11,6 +11,7 @@ import com.appsecurity.app_security_handler.detectors.ObservableThreatDetector
 import com.appsecurity.app_security_handler.detectors.PasscodeDetector
 import com.appsecurity.app_security_handler.detectors.ThreatDetector
 import com.appsecurity.app_security_handler.detectors.VpnDetector
+import com.appsecurity.app_security_handler.integrity.PlayIntegrity
 import com.appsecurity.app_security_handler.recording.ScreenRecordingDetector
 import com.appsecurity.app_security_handler.screenshots.ScreenshotBlocker
 import com.appsecurity.app_security_handler.screenshots.ScreenshotDetector
@@ -37,6 +38,7 @@ class AppSecurityHandlerPlugin :
     private lateinit var screenRecordingChannel: EventChannel
     private val screenRecordingDetector = ScreenRecordingDetector()
     private lateinit var threatChannel: ThreatChannel
+    private lateinit var playIntegrity: PlayIntegrity
     private lateinit var callChannel: EventChannel
     private lateinit var callDetector: OngoingCallDetector
     private val overlayBlocker = OverlayBlocker()
@@ -78,6 +80,7 @@ class AppSecurityHandlerPlugin :
 
         // Register new threat checks in ThreatChecks.
         threatChannel = ThreatChannel(binding.applicationContext)
+        playIntegrity = PlayIntegrity.create(binding.applicationContext)
         callDetector =
             OngoingCallDetector(
                 binding.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager,
@@ -112,6 +115,16 @@ class AppSecurityHandlerPlugin :
             return
         }
         if (threatChannel.handle(call, result)) return
+        if (call.method == "requestIntegrityProof") {
+            playIntegrity.request(
+                // Flutter sends a small number as an Int.
+                call.argument<Number>("cloudProjectNumber")!!.toLong(),
+                call.argument<String>("challenge")!!,
+                onProof = result::success,
+                onError = { result.error("playIntegrity", it.message, null) },
+            )
+            return
+        }
         val detector = if (call.method == "check") detectors[call.arguments] else null
         if (detector == null) result.notImplemented() else result.success(detector.check().toMap())
     }

@@ -238,6 +238,29 @@ echo "<SHA-256 fingerprint AA:BB:...>" | xxd -r -p | base64
 `detected` until you call `trustCurrentDevice()`. Do so after the user has signed
 in again.
 
+### Server verification (optional)
+
+Your server can decide `appIntegrity`, `unofficialStore`, `root`, `bootloader` and
+`emulator` with Play Integrity on Android, and `appIntegrity` with App Attest on iOS.
+Without this setting, nothing changes and nothing is sent.
+
+```dart
+security.configure(SecurityConfig(
+  serverVerification: ServerVerification(
+    androidCloudProjectNumber: 123456789012,
+    iosAppAttest: true,
+    challenge: () => api.integrityChallenge(),
+    verify: (proof) async =>
+        ServerVerdict.fromJson(await api.verifyIntegrity(proof.toJson())),
+    onFailure: (error) => log('Local checks took over: $error'),
+  ),
+));
+```
+
+The server's answer replaces the local check. If the server cannot be reached, the
+local checks run and `status.source` is `ThreatSource.fallback`. The setup and what
+your server has to do are in [doc/server_verification.md](doc/server_verification.md).
+
 ### Malware scan (Android)
 
 ```dart
@@ -341,7 +364,7 @@ signals instead of blocking the user on it alone.
 - Screenshot blocking covers the Flutter activity. Activities opened by other
   plugins are not covered.
 - Tools that hide root, a jailbreak or Frida can defeat these checks. For strong
-  proof, verify Play Integrity or App Attest on your server too.
+  proof, use [server verification](#server-verification-optional) too.
 - Frida's port is only checked on Android if your app has the `INTERNET`
   permission. Another program could use the same port.
 - `bootloader` is `detected` with `revokedKey` when the device's attestation key is

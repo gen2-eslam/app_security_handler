@@ -1,0 +1,132 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+/// Lets your server judge the app and the device, with Play Integrity on
+/// Android and App Attest on iOS.
+///
+/// Optional. The server then answers instead of the local checks for
+/// `appIntegrity`, `unofficialStore`, `root`, `bootloader` and `emulator`. If it
+/// gives no answer, or cannot be reached, the local checks run as before.
+///
+/// See `doc/server_verification.md` for what the server has to do.
+class ServerVerification {
+  /// Throws an [ArgumentError] if neither platform is turned on.
+  ServerVerification({
+    required this.challenge,
+    required this.verify,
+    this.androidCloudProjectNumber,
+    this.iosAppAttest = false,
+    this.timeout = const Duration(seconds: 15),
+    this.reuseFor = const Duration(minutes: 10),
+    this.onFailure,
+  }) {
+    if (androidCloudProjectNumber == null && !iosAppAttest) {
+      throw ArgumentError('Set androidCloudProjectNumber or iosAppAttest');
+    }
+  }
+
+  /// Gets a random text from your server, of at least 16 characters. The server
+  /// must accept it only once.
+  final Future<String> Function() challenge;
+
+  /// Sends the proof to your server and returns its verdict. Throw if the server
+  /// gave no answer.
+  final Future<ServerVerdict> Function(IntegrityProof proof) verify;
+
+  /// The number of the Google Cloud project that is linked in the Play Console.
+  /// Without it, Android only uses the local checks.
+  final int? androidCloudProjectNumber;
+
+  /// Needs the App Attest capability in Xcode. Without it, iOS only uses the
+  /// local checks.
+  final bool iosAppAttest;
+
+  /// For everything together: the challenge, the proof and the verdict.
+  final Duration timeout;
+
+  /// How long `onThreat` and `checkAllThreats` use the same verdict again, to
+  /// save Google's daily quota. `checkThreat` always asks the server.
+  final Duration reuseFor;
+
+  /// Called when the local checks had to take over. Log it, or a mistake in the
+  /// setup stays hidden.
+  final void Function(Object error)? onFailure;
+
+  bool get isOnThisPlatform => switch (defaultTargetPlatform) {
+    TargetPlatform.android => androidCloudProjectNumber != null,
+    TargetPlatform.iOS => iosAppAttest,
+    _ => false,
+  };
+}
+
+/// What your server found. Null means that it does not know, so the local check
+/// decides.
+@immutable
+class ServerVerdict {
+  const ServerVerdict({
+    this.isAppGenuine,
+    this.isDeviceGenuine,
+    this.isFromStore,
+  });
+
+  /// Reads the names of the fields from JSON. A missing one is null.
+  ///
+  /// Throws a [TypeError] if a field is not a bool.
+  factory ServerVerdict.fromJson(Map<String, Object?> json) => ServerVerdict(
+    isAppGenuine: json['isAppGenuine'] as bool?,
+    isDeviceGenuine: json['isDeviceGenuine'] as bool?,
+    isFromStore: json['isFromStore'] as bool?,
+  );
+
+  /// Decides `appIntegrity`. On iOS, anything but true also makes the next
+  /// check register a new App Attest key.
+  final bool? isAppGenuine;
+
+  /// Decides `root`, `bootloader` and `emulator` together, because Google does
+  /// not say which one is wrong. App Attest does not answer this.
+  final bool? isDeviceGenuine;
+
+  /// Decides `unofficialStore`.
+  final bool? isFromStore;
+}
+
+enum IntegrityProofType {
+  /// A Play Integrity token.
+  playIntegrity,
+
+  /// An App Attest attestation: the server has to save the key.
+  appAttestKey,
+
+  /// An App Attest assertion, signed with a key that the server has.
+  appAttestAssertion,
+}
+
+/// What your server needs to reach a verdict.
+@immutable
+class IntegrityProof {
+  const IntegrityProof({
+    required this.type,
+    required this.challenge,
+    required this.token,
+    this.keyId,
+  });
+
+  final IntegrityProofType type;
+
+  /// The text that your server gave. The token contains its SHA-256 hash.
+  final String challenge;
+
+  /// The Play Integrity token, or the App Attest object as base64.
+  final String token;
+
+  /// Only for App Attest.
+  final String? keyId;
+
+  Map<String, Object?> toJson() => {
+    'type': type.name,
+    'challenge': challenge,
+    'token': token,
+    if (keyId != null) 'keyId': keyId,
+  };
+}

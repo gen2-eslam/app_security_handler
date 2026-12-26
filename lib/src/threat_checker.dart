@@ -1,6 +1,7 @@
 import 'platform/security_platform.dart';
 import 'security_config.dart';
 import 'security_threat.dart';
+import 'server_verifier.dart';
 import 'status_monitor.dart';
 
 /// Runs the native checks, and adds the parts that only Dart can answer.
@@ -12,14 +13,42 @@ class ThreatChecker {
 
   final SecurityPlatform _platform;
   final _monitors = <SecurityThreat, StatusMonitor<ThreatStatus>>{};
-  SecurityConfig config = SecurityConfig();
+  SecurityConfig _config = SecurityConfig();
+  ServerVerifier? _server;
 
-  Future<ThreatStatus> check(SecurityThreat threat) async {
+  set config(SecurityConfig config) {
+    _config = config;
+    final settings = config.serverVerification;
+    _server = settings != null && settings.isOnThisPlatform
+        ? ServerVerifier(_platform, settings)
+        : null;
+  }
+
+  /// With [canReuse], a recent verdict of the server is good enough.
+  Future<ThreatStatus> check(
+    SecurityThreat threat, {
+    bool canReuse = false,
+  }) async {
+    final server = _server;
+    if (server == null || !ServerVerifier.threats.contains(threat)) {
+      return _checkLocally(threat);
+    }
+    final answer = await server.check(threat, canReuse: canReuse);
+    if (answer != null) return answer.status ?? await _checkLocally(threat);
+    final local = await _checkLocally(threat);
+    return ThreatStatus(
+      local.state,
+      details: local.details,
+      source: ThreatSource.fallback,
+    );
+  }
+
+  Future<ThreatStatus> _checkLocally(SecurityThreat threat) async {
     if (threat == SecurityThreat.timeSpoofing) {
-      final trustedTime = config.trustedTime;
+      final trustedTime = _config.trustedTime;
       if (trustedTime != null) return _compareTime(trustedTime);
     }
-    final native = await _platform.checkThreat(threat, config);
+    final native = await _platform.checkThreat(threat, _config);
     return threat == SecurityThreat.obfuscationIssues
         ? withDartObfuscation(native, isObfuscated: _isDartObfuscated)
         : native;
@@ -29,7 +58,7 @@ class ThreatChecker {
       .putIfAbsent(
         threat,
         () => StatusMonitor(
-          check: () => check(threat),
+          check: () => check(threat, canReuse: true),
           // The measured offset differs a little each time.
           isSame: threat == SecurityThreat.timeSpoofing
               ? (a, b) => a.state == b.state
@@ -39,7 +68,9 @@ class ThreatChecker {
       .stream;
 
   Future<Map<SecurityThreat, ThreatStatus>> checkAll() async {
-    final results = await Future.wait(SecurityThreat.values.map(check));
+    final results = await Future.wait(
+      SecurityThreat.values.map((threat) => check(threat, canReuse: true)),
+    );
     return Map.fromIterables(SecurityThreat.values, results);
   }
 

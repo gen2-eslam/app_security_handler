@@ -8,6 +8,7 @@ import '../screen_recording_status.dart';
 import '../screenshot_event.dart';
 import '../security_config.dart';
 import '../security_threat.dart';
+import '../server_verification.dart';
 import '../vpn_status.dart';
 
 /// What the native side provides. Tests replace it with a fake.
@@ -41,6 +42,18 @@ abstract interface class SecurityPlatform {
   );
 
   Future<void> trustCurrentDevice();
+
+  /// Asks Google or Apple for a proof that contains the hash of [challenge].
+  ///
+  /// `provesBootloader` is whether the proof can say that the bootloader is
+  /// locked. Throws a `PlatformException` if there is no proof.
+  Future<({IntegrityProof proof, bool provesBootloader})> requestIntegrityProof(
+    String challenge, {
+    required int? androidCloudProjectNumber,
+  });
+
+  /// Keeps the App Attest key for the next proof, or forgets it.
+  Future<void> setAppAttestKeyAccepted(String keyId, {required bool accepted});
 
   Future<MalwareScan> scanForMalware(MalwareRules rules);
 

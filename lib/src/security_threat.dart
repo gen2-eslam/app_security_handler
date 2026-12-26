@@ -78,10 +78,27 @@ enum ThreatState {
   unknown,
 }
 
+/// Who decided the state of a [SecurityThreat].
+enum ThreatSource {
+  /// A check on the device.
+  local,
+
+  /// Your server, through `ServerVerification`.
+  server,
+
+  /// A check on the device, because your server could not be reached. Someone
+  /// can block the network to cause this.
+  fallback,
+}
+
 /// The result of checking one [SecurityThreat].
 @immutable
 class ThreatStatus {
-  const ThreatStatus(this.state, {this.details = const []});
+  const ThreatStatus(
+    this.state, {
+    this.details = const [],
+    this.source = ThreatSource.local,
+  });
 
   /// Reads the map sent by the native side. Anything unexpected becomes
   /// [ThreatState.unknown].
@@ -107,15 +124,19 @@ class ThreatStatus {
   /// between versions, so do not build logic on it.
   final List<String> details;
 
+  final ThreatSource source;
+
   @override
   bool operator ==(Object other) =>
       other is ThreatStatus &&
       other.state == state &&
+      other.source == source &&
       listEquals(other.details, details);
 
   @override
-  int get hashCode => Object.hash(state, Object.hashAll(details));
+  int get hashCode => Object.hash(state, source, Object.hashAll(details));
 
   @override
-  String toString() => 'ThreatStatus(${state.name}, details: $details)';
+  String toString() =>
+      'ThreatStatus(${state.name}, details: $details, source: ${source.name})';
 }

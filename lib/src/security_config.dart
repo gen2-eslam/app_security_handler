@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'server_verification.dart';
+
 /// What your app should look like, for the checks that compare.
 ///
 /// Everything is optional. A check without its values is `unknown`.
@@ -13,6 +15,7 @@ class SecurityConfig {
     this.iosBundleIds = const [],
     this.iosTeamId,
     this.trustedTime,
+    this.serverVerification,
   }) {
     for (final hash in androidCertificateHashes) {
       if (!_isSha256(hash)) {
@@ -44,6 +47,9 @@ class SecurityConfig {
 
   /// Reads the time from a source you trust, such as your server.
   final Future<DateTime> Function()? trustedTime;
+
+  /// Lets your server decide some of the checks.
+  final ServerVerification? serverVerification;
 
   /// What the native side needs.
   Map<String, Object?> toMap() => {

@@ -9,6 +9,7 @@ import '../screen_recording_status.dart';
 import '../screenshot_event.dart';
 import '../security_config.dart';
 import '../security_threat.dart';
+import '../server_verification.dart';
 import '../vpn_status.dart';
 import 'security_platform.dart';
 
@@ -110,6 +111,35 @@ class MethodChannelSecurity implements SecurityPlatform {
   @override
   Future<void> trustCurrentDevice() =>
       _methods.invokeMethod<void>('trustCurrentDevice');
+
+  @override
+  Future<({IntegrityProof proof, bool provesBootloader})> requestIntegrityProof(
+    String challenge, {
+    required int? androidCloudProjectNumber,
+  }) async {
+    final map = (await _methods.invokeMapMethod<String, Object?>(
+      'requestIntegrityProof',
+      {'challenge': challenge, 'cloudProjectNumber': androidCloudProjectNumber},
+    ))!;
+    return (
+      proof: IntegrityProof(
+        type: IntegrityProofType.values.byName(map['type']! as String),
+        challenge: challenge,
+        token: map['token']! as String,
+        keyId: map['keyId'] as String?,
+      ),
+      provesBootloader: map['provesBootloader'] == true,
+    );
+  }
+
+  @override
+  Future<void> setAppAttestKeyAccepted(
+    String keyId, {
+    required bool accepted,
+  }) => _methods.invokeMethod<void>('setAppAttestKeyAccepted', {
+    'keyId': keyId,
+    'accepted': accepted,
+  });
 
   // The rest is only on Android.
 

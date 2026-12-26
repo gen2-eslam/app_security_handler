@@ -8,6 +8,7 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
   private let screenRecordingCover = ScreenRecordingCover()
   private let secureFieldBlocker = SecureFieldBlocker()
   private let threats = ThreatChecks()
+  @MainActor private lazy var appAttest = AppAttest()
 
   init(detectors: [ThreatDetector]) {
     self.detectors = Dictionary(uniqueKeysWithValues: detectors.map { ($0.id, $0) })
@@ -69,6 +70,31 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
       threats.check(
         arguments?["id"] as? String ?? "", config: arguments?["config"] as? [String: Any] ?? [:]
       ) { result($0.asMap) }
+      return
+    }
+    if call.method == "requestIntegrityProof" {
+      let arguments = call.arguments as? [String: Any]
+      let challenge = arguments?["challenge"] as? String ?? ""
+      Task { @MainActor in
+        do {
+          result(try await appAttest.proof(for: challenge).asMap)
+        } catch {
+          let error = error as NSError
+          result(
+            FlutterError(
+              code: "appAttest", message: "\(error.domain) \(error.code)", details: nil))
+        }
+      }
+      return
+    }
+    if call.method == "setAppAttestKeyAccepted" {
+      let arguments = call.arguments as? [String: Any]
+      let keyId = arguments?["keyId"] as? String ?? ""
+      let isAccepted = arguments?["accepted"] as? Bool == true
+      Task { @MainActor in
+        appAttest.setKey(keyId, accepted: isAccepted)
+        result(nil)
+      }
       return
     }
     if call.method == "trustCurrentDevice" {
