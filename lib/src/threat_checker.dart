@@ -26,7 +26,16 @@ class ThreatChecker {
   }
 
   Stream<ThreatStatus> watch(SecurityThreat threat) => _monitors
-      .putIfAbsent(threat, () => StatusMonitor(check: () => check(threat)))
+      .putIfAbsent(
+        threat,
+        () => StatusMonitor(
+          check: () => check(threat),
+          // The measured offset differs a little each time.
+          isSame: threat == SecurityThreat.timeSpoofing
+              ? (a, b) => a.state == b.state
+              : null,
+        ),
+      )
       .stream;
 
   Future<Map<SecurityThreat, ThreatStatus>> checkAll() async {

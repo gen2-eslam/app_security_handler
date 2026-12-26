@@ -18,6 +18,7 @@ const _inactive = VpnStatus(VpnState.inactive);
 class _FakePlatform implements SecurityPlatform {
   VpnStatus current = _inactive;
   int checks = 0;
+  Completer<VpnStatus>? slowVpn;
   Future<PasscodeStatus> Function() passcode = () async =>
       PasscodeStatus.enabled;
   int passcodeChecks = 0;
@@ -26,6 +27,8 @@ class _FakePlatform implements SecurityPlatform {
   @override
   Future<VpnStatus> checkVpn() async {
     checks++;
+    final slow = slowVpn;
+    if (slow != null) return slow.future;
     return current;
   }
 
@@ -120,6 +123,22 @@ void main() {
 
       // A late native event for the same change is not repeated.
       platform.events.add(_active);
+      await pumpEventQueue();
+      expect(received, [_inactive, _active]);
+      await subscription.cancel();
+    });
+
+    test('a native event wins over a check that started before it', () async {
+      final subscription = handler.onVpnChanged.listen(received.add);
+      platform.events.add(_inactive);
+      await pumpEventQueue();
+      final slow = Completer<VpnStatus>();
+      platform.slowVpn = slow;
+      background();
+      await resume();
+      platform.events.add(_active);
+      await pumpEventQueue();
+      slow.complete(_inactive);
       await pumpEventQueue();
       expect(received, [_inactive, _active]);
       await subscription.cancel();

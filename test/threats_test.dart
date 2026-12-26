@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:app_security_handler/app_security_handler.dart';
 import 'package:app_security_handler/src/platform/method_channel_security.dart';
 import 'package:app_security_handler/src/threat_checker.dart';
@@ -92,6 +94,64 @@ void main() {
     await pumpEventQueue();
     expect(states, [ThreatState.notDetected, ThreatState.detected]);
     await subscription.cancel();
+  });
+
+  group('checking again on resume', () {
+    void leaveAndReturn() {
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        binding.handleAppLifecycleStateChanged(state);
+      }
+    }
+
+    test(
+      'an older check that finishes late does not replace a newer one',
+      () async {
+        final requests = <Completer<DateTime>>[];
+        handler.configure(
+          SecurityConfig(
+            trustedTime: () {
+              requests.add(Completer());
+              return requests.last.future;
+            },
+          ),
+        );
+        final states = <ThreatState>[];
+        final subscription = handler
+            .onThreat(SecurityThreat.timeSpoofing)
+            .listen((status) => states.add(status.state));
+        leaveAndReturn();
+        requests[1].complete(DateTime.now().add(const Duration(hours: 1)));
+        await pumpEventQueue();
+        requests[0].complete(DateTime.now());
+        await pumpEventQueue();
+        expect(states, [ThreatState.detected]);
+        await subscription.cancel();
+      },
+    );
+
+    test('a wrong clock is reported once while it stays wrong', () async {
+      var offset = const Duration(hours: 1);
+      handler.configure(
+        SecurityConfig(trustedTime: () async => DateTime.now().add(offset)),
+      );
+      final states = <ThreatState>[];
+      final subscription = handler
+          .onThreat(SecurityThreat.timeSpoofing)
+          .listen((status) => states.add(status.state));
+      await pumpEventQueue();
+      offset += const Duration(seconds: 2);
+      leaveAndReturn();
+      await pumpEventQueue();
+      expect(states, [ThreatState.detected]);
+      offset = Duration.zero;
+      leaveAndReturn();
+      await pumpEventQueue();
+      expect(states, [ThreatState.detected, ThreatState.notDetected]);
+      await subscription.cancel();
+    });
   });
 
   group('trusted time', () {

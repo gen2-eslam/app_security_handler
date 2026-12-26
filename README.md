@@ -176,6 +176,34 @@ if (root.state == ThreatState.detected) {
 security.onThreat(SecurityThreat.hooks).listen((status) {});
 ```
 
+`onThreat`, `onVpnChanged`, `onPasscode` and `onDevMode` check again each time the
+app returns from the background, as long as someone listens. You do not need your
+own `AppLifecycleListener`. To follow every check that can change while the app is
+away:
+
+```dart
+for (final threat in const [
+  SecurityThreat.locationSpoofing,
+  SecurityThreat.timeSpoofing,
+  SecurityThreat.unsecureWifi,
+  SecurityThreat.adb,
+  SecurityThreat.automation,
+  SecurityThreat.hooks,
+  SecurityThreat.debugger,
+  SecurityThreat.root,
+]) {
+  security.onThreat(threat).listen((status) {
+    if (status.state == ThreatState.detected) {
+      // Handle it.
+    }
+  });
+}
+```
+
+Only changes are reported. `locationSpoofing` reads the last known location, so it
+stays `detected` after the fake GPS app stops, until the device gets a real
+location.
+
 `ThreatState` is `detected`, `notDetected` or `unknown`. `unknown` means that the
 check could not run, so do not treat it as safe. `details` says why.
 
