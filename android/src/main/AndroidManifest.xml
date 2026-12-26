@@ -24,6 +24,10 @@
         <intent>
             <action android:name="android.accessibilityservice.AccessibilityService" />
         </intent>
+        <!-- untrustedKeyboard asks which store installed the keyboard. -->
+        <intent>
+            <action android:name="android.view.InputMethod" />
+        </intent>
         <!-- scanForMalware compares the apps with an icon in the launcher. -->
         <intent>
             <action android:name="android.intent.action.MAIN" />

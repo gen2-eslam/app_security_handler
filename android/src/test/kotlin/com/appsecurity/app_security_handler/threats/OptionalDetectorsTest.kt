@@ -97,6 +97,31 @@ internal class OptionalDetectorsTest {
         )
     }
 
+    @Test
+    fun `only a keyboard from an unknown source is reported`() {
+        val installers = mapOf("play" to "com.android.vending", "other" to "my.store")
+        fun check(
+            keyboard: Keyboard?,
+            config: Map<String, Any> = emptyMap(),
+        ) = KeyboardDetector({ keyboard }, installers::get).check(config)
+
+        assertEquals(unknown("noKeyboard"), check(null))
+        assertEquals(resultOf(emptyList()), check(Keyboard("system", true)))
+        assertEquals(resultOf(emptyList()), check(Keyboard("play", false)))
+        val bad = Keyboard("bad", false)
+        assertEquals(resultOf(listOf("app:bad")), check(bad))
+        assertEquals(
+            resultOf(emptyList()),
+            check(bad, mapOf("trustedKeyboards" to listOf("bad"))),
+        )
+        val other = Keyboard("other", false)
+        assertEquals(resultOf(listOf("app:other")), check(other))
+        assertEquals(
+            resultOf(emptyList()),
+            check(other, mapOf("androidStores" to listOf("my.store"))),
+        )
+    }
+
     private class FakeKey : BiometricKey {
         var current = BiometricKey.State.MISSING
         var hasBiometrics = true

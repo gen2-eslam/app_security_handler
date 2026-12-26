@@ -92,7 +92,13 @@ enum SecurityThreat {
   /// Android, trusts a certificate authority that was added to it. Companies and
   /// schools do that too, so use `pinnedHttpClient` to stop it. iOS does not tell
   /// apps about added certificates. Not in [standard].
-  trafficInterception;
+  trafficInterception,
+
+  /// The user's keyboard is not part of the system, not from Google Play or a store
+  /// given to `configure`, and not in `trustedKeyboards`. It can read everything
+  /// that the user types. Android only: on iOS, use
+  /// `setThirdPartyKeyboardBlocking`. Not in [standard].
+  untrustedKeyboard;
 
   /// The checks that run when `SecurityConfig.threats` is not set.
   static const Set<SecurityThreat> standard = {

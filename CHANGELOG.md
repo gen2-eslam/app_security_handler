@@ -1,3 +1,10 @@
+## 1.2.0
+
+* Add `setThirdPartyKeyboardBlocking` for iOS, and the optional check `untrustedKeyboard`
+  with `SecurityConfig.trustedKeyboards` for Android. The Android manifest adds a
+  `<queries>` entry for keyboards.
+* Add a complete example in `example/lib/secure_app.dart`.
+
 ## 1.1.0
 
 * Add the optional check `trafficInterception`: a proxy and, on Android, certificate

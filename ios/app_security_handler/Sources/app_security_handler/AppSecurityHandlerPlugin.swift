@@ -56,6 +56,11 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
       result(true)
       return
     }
+    if call.method == "setThirdPartyKeyboardBlocking" {
+      let isEnabled = call.arguments as? Bool == true
+      Task { @MainActor in result(KeyboardBlocker.setEnabled(isEnabled)) }
+      return
+    }
     if call.method == "setAppSwitcherCover" {
       let isEnabled = call.arguments as? Bool == true
       appSwitcherCover.setEnabled(isEnabled)

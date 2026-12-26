@@ -52,6 +52,24 @@ is offline.
 If the user leaves the app, turns on a VPN and comes back, you get the new
 status without adding your own lifecycle code.
 
+### A complete example
+
+[example/lib/secure_app.dart](example/lib/secure_app.dart) is a small payment app that uses
+the package from start to end. It shows an order that works for most apps:
+
+| Step | What | Why |
+|---|---|---|
+| 1 | `configure` before anything else | The checks need to know your app |
+| 2 | `onSecurityEvent` and `startReporting` | Your pages and your server see what was found |
+| 3 | `SecurityGate` for root, hooks and a changed app | Close the app only for what honest users almost never have |
+| 4 | A warning for a proxy, an unknown keyboard or a call | Honest users have these too |
+| 5 | Block screenshots, overlays and other keyboards on sensitive pages only | They get in the way of normal use |
+| 6 | `checkThreat` again before a payment | An earlier result can be old |
+| 7 | `pinnedHttpClient` for every request | Stops the interception that step 4 only reports |
+
+Sign-in, the storage of the token and the checks on the server are marked with `TODO`: they
+are [your app's part](#what-your-app-has-to-do).
+
 ### Passcode
 
 `onPasscode` tells you whether the device has a passcode, PIN, pattern or
@@ -173,7 +191,7 @@ listener.
 
 ### Threats
 
-Twenty-two more checks share three methods. Eight of them are [optional](#optional-checks):
+Twenty-three more checks share three methods. Nine of them are [optional](#optional-checks):
 
 ```dart
 security.configure(SecurityConfig(
@@ -235,6 +253,7 @@ check could not run, so do not treat it as safe. `details` says why.
 | `outdatedSystem` | Yes | Yes | `threats` and a minimum |
 | `insecureSettings` | Yes | Yes | `threats` |
 | `trafficInterception` | Proxy and added certificates | Proxy | `threats` |
+| `untrustedKeyboard` | Yes | `unknown`, see [keyboards](#keyboards-optional) | `threats` |
 
 Checks that need `threats` are not in `checkAllThreats` and `onSecurityEvent` until you
 [choose them](#optional-checks).
@@ -267,6 +286,7 @@ security.configure(SecurityConfig(
     SecurityThreat.obfuscationIssues,
     SecurityThreat.insecureSettings,
     SecurityThreat.trafficInterception,
+    SecurityThreat.untrustedKeyboard,
   }..remove(SecurityThreat.emulator),
 
   // For outdatedSystem. Set only what you need.
@@ -277,6 +297,9 @@ security.configure(SecurityConfig(
   // For untrustedAccessibility: apps to accept from any source.
   trustedAccessibilityApps: ['com.example.reader'],
 
+  // For untrustedKeyboard: keyboards to accept from any source.
+  trustedKeyboards: ['com.example.keyboard'],
+
   // Check again while the app is open. Every 30 seconds by default, null for never.
   recheckInterval: const Duration(seconds: 10),
 ));
@@ -286,8 +309,8 @@ security.configure(SecurityConfig(
 `threats`.
 
 `recheckInterval` repeats only root, hooks, debugger, ADB, Wi-Fi, location, automation,
-traffic interception and accessibility services, only while someone listens and the app
-is open. The hook check reads the app's code in memory, so do not repeat it every second
+traffic interception, keyboard and accessibility services, only while someone listens and
+the app is open. The hook check reads the app's code in memory, so do not repeat it every second
 or two.
 
 `biometricsChanged` stays `detected` until you call `trustCurrentDevice()`. Ask the user
@@ -441,6 +464,23 @@ await security.copySensitive(password, clearAfter: const Duration(seconds: 30));
 Android 13 and later hide the text in the preview, and iOS keeps it off the user's other
 devices. It is removed after `clearAfter`, unless something else was copied.
 
+### Keyboards (optional)
+
+A keyboard can read everything that the user types.
+
+```dart
+// iOS: only the keyboard of the system works in your app.
+await security.setThirdPartyKeyboardBlocking(enabled: true);
+
+// Android: reports a keyboard that is not from the system or a store you trust.
+final keyboard = await security.checkThreat(SecurityThreat.untrustedKeyboard);
+```
+
+Blocking closes a keyboard that is open. Android does not let an app choose the keyboard, so there it is only reported. Some people
+need another keyboard, for their language or because of a disability: block it only on
+sensitive screens. For passwords, use `obscureText: true`, and for other private texts
+`enableIMEPersonalizedLearning: false`, which asks Android keyboards not to learn from them.
+
 ### App switcher (optional)
 
 ```dart
@@ -489,7 +529,7 @@ This table compares the package with the
 | M3 Sign-in and permissions | Finds a missing screen lock and changed biometrics | **Sign-in, and permissions on the server** |
 | M4 Input and output | – | **All of it** |
 | M5 Communication | Pinning for Dart requests, unsafe Wi-Fi, a proxy and added certificates | **WebViews and native SDKs** |
-| M6 Privacy | Hides the screen and copied secrets | **What you collect, log and share** |
+| M6 Privacy | Hides the screen and copied secrets, and finds or blocks other keyboards | **What you collect, log and share** |
 | M7 Binary protection | Root, hooks, debugger, emulator and signature | Build with `--obfuscate`, and let your server decide |
 | M8 Configuration | `insecureSettings`, `debugger` and `adb` | **Fix what they find** |
 | M9 Data storage | Finds missing secure hardware | **Encrypt what you store** |
@@ -568,6 +608,8 @@ For a full list, use the [OWASP MASVS](https://mas.owasp.org/MASVS/).
 | Touches | Android | `View.filterTouchesWhenObscured` |
 | Traffic interception | Android | `ConnectivityManager.getDefaultProxy`, and the authorities in `AndroidCAStore` that are not from the system |
 | Traffic interception | iOS | `CFNetworkCopySystemProxySettings` |
+| Keyboard | Android | The current input method, and the store that installed it |
+| Keyboard blocking | iOS | `application(_:shouldAllowExtensionPointIdentifier:)`, added to the app's delegate |
 | App settings | Android | `FLAG_ALLOW_BACKUP`, `NetworkSecurityPolicy` and the exported components |
 | App settings | iOS | `NSAppTransportSecurity` and `UIFileSharingEnabled` in `Info.plist` |
 | Native windows | Android 10+ | `WindowInspector`, each time a window loses the focus |
@@ -576,8 +618,9 @@ For a full list, use the [OWASP MASVS](https://mas.owasp.org/MASVS/).
 
 The Android part adds the `ACCESS_NETWORK_STATE`, `DETECT_SCREEN_CAPTURE`,
 `DETECT_SCREEN_RECORDING` and `HIDE_OVERLAY_WINDOWS` permissions, which Android grants without asking the
-user. It also adds `<queries>` entries for accessibility services and for apps with an icon
-in the launcher, even if you do not use `untrustedAccessibility` or `scanForMalware`.
+user. It also adds `<queries>` entries for accessibility services, keyboards and apps with an
+icon in the launcher, even if you do not use `untrustedAccessibility`, `untrustedKeyboard`
+or `scanForMalware`.
 
 ## Limits
 
@@ -677,6 +720,8 @@ signals instead of blocking the user on it alone.
 - `trafficInterception` does not see a proxy on the router or in a VPN, and on iOS not a
   certificate that the user added. A certificate that was mounted over those of Android is
   reported by `root` instead, as `mount:cacerts`.
+- `untrustedKeyboard` trusts every keyboard from the store and the system, and those can
+  send what is typed to their maker too.
 - `insecureSettings` does not see which files a backup leaves out, or http that Android
   allows for single domains. An exported part can be safe if it checks its callers.
 - The http settings do not apply to Dart's `HttpClient`, which can always use plain http.

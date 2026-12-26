@@ -60,6 +60,7 @@ void main() {
         SecurityThreat.outdatedSystem,
         SecurityThreat.insecureSettings,
         SecurityThreat.trafficInterception,
+        SecurityThreat.untrustedKeyboard,
       };
       expect(standard.keys.toSet().intersection(optional), isEmpty);
       expect({...standard.keys, ...optional}, SecurityThreat.values.toSet());
@@ -221,6 +222,16 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
       expect(answers, [false, false]);
       expect(calls, isEmpty);
+    });
+
+    test('of other keyboards only work on iOS', () async {
+      expect(await handler.setThirdPartyKeyboardBlocking(enabled: true), false);
+      expect(calls, isEmpty);
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final answer = await handler.setThirdPartyKeyboardBlocking(enabled: true);
+      debugDefaultTargetPlatformOverride = null;
+      expect(answer, isTrue);
+      expect(calls.single.arguments, isTrue);
     });
   });
 

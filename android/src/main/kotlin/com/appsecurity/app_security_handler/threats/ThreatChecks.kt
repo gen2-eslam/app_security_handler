@@ -143,6 +143,10 @@ internal class ThreatChecks(
                         { enabledServices(context) },
                         { UnofficialStoreDetector.installerOf(packages, it) },
                     ),
+                    KeyboardDetector(
+                        { KeyboardDetector.current(context) },
+                        { UnofficialStoreDetector.installerOf(packages, it) },
+                    ),
                     AutomationDetector(
                         isInstalled,
                         ActivityManager::isUserAMonkey,

@@ -20,6 +20,7 @@ class SecurityConfig {
     this.threats,
     this.recheckInterval = const Duration(seconds: 30),
     this.trustedAccessibilityApps = const [],
+    this.trustedKeyboards = const [],
     this.acceptedSettings = const [],
     this.minimumAndroidSdk,
     this.minimumAndroidSecurityPatch,
@@ -95,12 +96,15 @@ class SecurityConfig {
   ///
   /// It is only for the checks whose answer can change while the app is open:
   /// root, hooks, debugger, ADB, Wi-Fi, location, automation, traffic
-  /// interception and accessibility services. A check that your server decides is not repeated. A short
-  /// interval uses more battery.
+  /// interception, keyboard and accessibility services. A check that your server
+  /// decides is not repeated. A short interval uses more battery.
   final Duration? recheckInterval;
 
   /// The package names of accessibility apps to accept from any source.
   final List<String> trustedAccessibilityApps;
+
+  /// The package names of keyboards to accept from any source.
+  final List<String> trustedKeyboards;
 
   /// The findings of [SecurityThreat.insecureSettings] to leave out, exactly as
   /// they are in its `details`, such as `backup` or `http:cdn.example.com`.
@@ -126,6 +130,7 @@ class SecurityConfig {
     'iosBundleIds': iosBundleIds,
     'iosTeamId': iosTeamId,
     'trustedAccessibilityApps': trustedAccessibilityApps,
+    'trustedKeyboards': trustedKeyboards,
     'acceptedSettings': acceptedSettings,
     'minimumAndroidSdk': minimumAndroidSdk,
     'minimumAndroidSecurityPatch': switch (minimumAndroidSecurityPatch) {

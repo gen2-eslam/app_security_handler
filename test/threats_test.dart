@@ -64,6 +64,7 @@ void main() {
         'minimumAndroidSdk': null,
         'minimumAndroidSecurityPatch': '2026-01-05',
         'minimumIosVersion': null,
+        'trustedKeyboards': <String>[],
         'acceptedSettings': <String>[],
       },
     });

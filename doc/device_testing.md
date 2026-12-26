@@ -94,6 +94,7 @@ adb install -r example/build/app/outputs/flutter-apk/app-release.apk
 | `timeSpoofing` | `notDetected`، أو `unknown` قبل أندرويد 13 | `unknown` من غير `trustedTime` |
 | `outdatedSystem` | `detected` تحت أندرويد 14، لأن المثال حدّه 34 | `detected` تحت 18.7 |
 | `trafficInterception` | `notDetected` | `notDetected` |
+| `untrustedKeyboard` | `notDetected` | `unknown` |
 | `insecureSettings` | `detected` بتفصيلة `backup`، لأن المثال ما قفلش النسخ الاحتياطي | `notDetected` |
 
 على أندرويد 17، `adb` بيرجع `unknown` بدل `notDetected`.
@@ -161,6 +162,8 @@ adb install -r example/build/app/outputs/flutter-apk/app-release.apk
 | قدّم الساعة 10 دقايق (أندرويد 13+) | `timeSpoofing: detected` | `notDetected` |
 | حط proxy يدوي في إعدادات الـ Wi-Fi | `trafficInterception: detected` بتفصيلة `proxy:` | `notDetected` |
 | ثبّت شهادة CA، زي بتاعة Charles (أندرويد) | `trafficInterception: detected` بتفصيلة `certificate:` | `notDetected` |
+| اختار كيبورد متثبّت من ملف APK (أندرويد) | `untrustedKeyboard: detected` باسم التطبيق | `notDetected` |
+| شغّل `Block other keyboards` واكتب بكيبورد من App Store (iOS) | كيبورد النظام يظهر بداله | الكيبورد يرجع |
 | شغّل fake GPS (تطبيق معاه صلاحية الموقع) | `locationSpoofing: detected` | بيفضل `detected` لحد ما ييجي موقع حقيقي |
 | خد screenshot | `Taken` بيزيد واحد | – |
 | سجّل الشاشة (أندرويد 15+ أو iOS) | `screenRecording: detected` | `notDetected` |

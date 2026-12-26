@@ -850,3 +850,53 @@ final class CodeSignatureTests: XCTestCase {
     XCTAssertNil([UInt8](repeating: 1, count: 6).withUnsafeBytes(CodeSignature.teamIds(in:)))
   }
 }
+
+private class SilentDelegate: NSObject, UIApplicationDelegate {}
+
+/// Has an answer of its own.
+private class StrictDelegate: NSObject, UIApplicationDelegate {
+  func application(
+    _ application: UIApplication,
+    shouldAllowExtensionPointIdentifier point: UIApplication.ExtensionPointIdentifier
+  ) -> Bool { point == .keyboard }
+}
+
+private final class InheritingDelegate: StrictDelegate {}
+
+@MainActor
+final class KeyboardBlockerTests: XCTestCase {
+  override func tearDown() async throws {
+    _ = KeyboardBlocker.setEnabled(false)
+  }
+
+  private func allows(
+    _ delegate: UIApplicationDelegate, _ point: UIApplication.ExtensionPointIdentifier = .keyboard
+  ) -> Bool? {
+    delegate.application?(.shared, shouldAllowExtensionPointIdentifier: point)
+  }
+
+  func testBlocksKeyboardsAndKeepsTheAnswersOfTheApp() throws {
+    let app = try XCTUnwrap(UIApplication.shared.delegate)
+    let silent = SilentDelegate()
+    let inheriting = InheritingDelegate()
+    let strict = StrictDelegate()
+    XCTAssertNil(allows(silent))
+    // Twice, because it must not wrap its own answer.
+    let own: [UIApplicationDelegate] = [silent, inheriting, strict]
+    for delegate in own + own {
+      XCTAssertTrue(KeyboardBlocker.prepare(delegate))
+    }
+    let other = UIApplication.ExtensionPointIdentifier(rawValue: "other")
+
+    for isBlocking in [true, false, true, false] {
+      XCTAssertEqual(KeyboardBlocker.setEnabled(isBlocking), isBlocking)
+      XCTAssertTrue(UIApplication.shared.delegate === app)
+      for delegate in [app] + own {
+        XCTAssertEqual(allows(delegate), !isBlocking)
+      }
+      XCTAssertEqual(allows(silent, other), true)
+      XCTAssertEqual(allows(strict, other), false)
+      XCTAssertEqual(allows(inheriting, other), false)
+    }
+  }
+}

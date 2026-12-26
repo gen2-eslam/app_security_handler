@@ -147,6 +147,15 @@ class MethodChannelSecurity implements SecurityPlatform {
       false;
 
   @override
+  Future<bool> setThirdPartyKeyboardBlocking(bool enabled) async =>
+      !_isAndroid &&
+      (await _methods.invokeMethod<bool>(
+            'setThirdPartyKeyboardBlocking',
+            enabled,
+          ) ??
+          false);
+
+  @override
   Future<void> copySensitive(String text, Duration clearAfter) =>
       _methods.invokeMethod<void>('copySensitive', {
         'text': text,

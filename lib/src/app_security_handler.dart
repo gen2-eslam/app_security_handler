@@ -361,6 +361,20 @@ class AppSecurityHandler {
   Future<bool> setAppSwitcherCover({required bool enabled}) =>
       _platform.setAppSwitcherCover(enabled);
 
+  /// Keeps the keyboards of other apps out of yours, which could read what the user
+  /// types, or allows them again. iOS only.
+  ///
+  /// The user gets the keyboard of iOS instead. Some people need another one, for
+  /// their language or because of a disability, so consider it only for sensitive
+  /// screens. iOS already does this for a text field with `obscureText`.
+  ///
+  /// Blocking closes a keyboard that is open.
+  ///
+  /// Returns whether they are blocked now. Always false on Android, which does not
+  /// let an app choose: use [SecurityThreat.untrustedKeyboard] there.
+  Future<bool> setThirdPartyKeyboardBlocking({required bool enabled}) =>
+      _platform.setThirdPartyKeyboardBlocking(enabled);
+
   /// Copies [text], such as a password, and removes it again after
   /// [clearAfter].
   ///

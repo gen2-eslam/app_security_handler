@@ -77,6 +77,9 @@ abstract interface class SecurityPlatform {
 
   Future<bool> setAppSwitcherCover(bool enabled);
 
+  /// Always false on Android.
+  Future<bool> setThirdPartyKeyboardBlocking(bool enabled);
+
   /// iOS removes the text itself after [clearAfter].
   Future<void> copySensitive(String text, Duration clearAfter);
 

@@ -23,6 +23,7 @@ class ThreatChecker {
     SecurityThreat.automation,
     SecurityThreat.untrustedAccessibility,
     SecurityThreat.trafficInterception,
+    SecurityThreat.untrustedKeyboard,
   };
 
   final SecurityPlatform _platform;

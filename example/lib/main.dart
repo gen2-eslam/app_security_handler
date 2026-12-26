@@ -134,6 +134,10 @@ class _SecurityPageState extends State<SecurityPage> {
           ),
           for (final (title, set) in [
             ('Cover in the app switcher', _security.setAppSwitcherCover),
+            (
+              'Block other keyboards (iOS)',
+              _security.setThirdPartyKeyboardBlocking,
+            ),
             ('Block overlays', _security.setOverlayBlocking),
             ('Block obscured touches', _security.setObscuredTouchBlocking),
             ('Block screen control', _security.setScreenControlBlocking),
@@ -144,6 +148,11 @@ class _SecurityPageState extends State<SecurityPage> {
               value: _optional.contains(title),
               onChanged: (enabled) => _setOptional(title, set, enabled),
             ),
+          const ListTile(
+            title: TextField(
+              decoration: InputDecoration(labelText: 'Try your keyboard'),
+            ),
+          ),
           ListTile(
             title: const Text('Copy a secret for 10 seconds'),
             onTap: () => _security.copySensitive(
