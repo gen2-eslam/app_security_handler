@@ -1,7 +1,7 @@
 # app_security_handler
 
 Runtime security checks for Flutter apps. It detects a running VPN and
-a missing screen lock on Android and iOS, it reports screenshots, and it can pin your server's
+a missing screen lock on Android and iOS, and developer mode on Android. It reports screenshots, and it can pin your server's
 certificate key. Every feature is optional: nothing runs until you use it.
 
 ## Usage
@@ -51,6 +51,28 @@ final status = await security.checkPasscode();
 the current status. Android and iOS do not announce passcode changes, so the
 package checks again each time the app returns from the background. The user is
 never asked to authenticate.
+
+### Developer mode
+
+`onDevMode` tells you whether the developer options are on. It is optional:
+nothing is checked until you listen.
+
+```dart
+final subscription = security.onDevMode.listen((status) {
+  if (status == DevModeStatus.enabled) {
+    // Warn the user or log it.
+  }
+});
+
+// Or check once.
+final status = await security.checkDevMode();
+```
+
+`DevModeStatus` is `enabled`, `disabled` or `unknown`. The package checks again
+each time the app returns from the background.
+
+On iOS the status is always `unknown`. iOS 16 and later have a Developer Mode,
+but Apple has no public API that tells an app about it.
 
 ### Screenshots
 
@@ -125,6 +147,7 @@ listener.
 | VPN | iOS | Looks for `utun`, `tun`, `tap`, `ppp` or `ipsec` interfaces in the `__SCOPED__` proxy settings |
 | Passcode | Android | Reads `KeyguardManager.isDeviceSecure` |
 | Passcode | iOS | Asks `LAContext` whether `deviceOwnerAuthentication` is possible |
+| Developer mode | Android | Reads `Settings.Global.DEVELOPMENT_SETTINGS_ENABLED` |
 | Screenshots | Android 14+ | `Activity.registerScreenCaptureCallback` |
 | Screenshots | iOS | `userDidTakeScreenshotNotification` |
 | Screenshot blocking | Android | `FLAG_SECURE` on the activity's window |
@@ -151,6 +174,8 @@ signals instead of blocking the user on it alone.
   type.
 - The iOS Simulator has no passcode setting. Test the passcode check on a real
   device.
+- Developer mode does not mean that the device is attacked: developers use their
+  own phones too. It also does not tell you whether USB debugging is on.
 - A screenshot is reported after it is taken, without the image.
 - While blocking is on, Android 14 or later can still report `taken` for an
   attempt, although the image does not show your app.

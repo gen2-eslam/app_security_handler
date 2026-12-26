@@ -3,6 +3,8 @@
 * Add VPN detection for Android and iOS with `checkVpn` and `onVpnChanged`.
 * Add an optional screen lock check for Android and iOS with `checkPasscode` and
   `onPasscode`.
+* Add an optional developer mode check for Android with `checkDevMode` and
+  `onDevMode`. It is always `unknown` on iOS.
 * Add optional screenshot detection for iOS and Android 14 or later with
   `onScreenshot`, and blocking for Android with `setScreenshotBlocking`.
 * Add optional screen recording detection for iOS and Android 15 or later with

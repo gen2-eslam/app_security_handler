@@ -38,6 +38,15 @@ class _FakePlatform implements SecurityPlatform {
     return passcode();
   }
 
+  DevModeStatus devMode = DevModeStatus.disabled;
+  int devModeChecks = 0;
+
+  @override
+  Future<DevModeStatus> checkDevMode() async {
+    devModeChecks++;
+    return devMode;
+  }
+
   final screenshots = StreamController<ScreenshotEvent>.broadcast();
 
   @override
@@ -201,6 +210,40 @@ void main() {
       });
     });
 
+    test('checkDevMode returns what the platform reports', () async {
+      platform.devMode = DevModeStatus.enabled;
+      expect(await handler.checkDevMode(), DevModeStatus.enabled);
+    });
+
+    test(
+      'onDevMode emits the current status, then changes on resume',
+      () async {
+        final statuses = <DevModeStatus>[];
+        final stream = handler.onDevMode;
+        await pumpEventQueue();
+        expect(platform.devModeChecks, 0);
+
+        final subscription = stream.listen(statuses.add);
+        await pumpEventQueue();
+        expect(statuses, [DevModeStatus.disabled]);
+
+        background();
+        await resume();
+        expect(platform.devModeChecks, 2);
+        expect(statuses, [DevModeStatus.disabled]);
+
+        background();
+        platform.devMode = DevModeStatus.enabled;
+        await resume();
+        expect(statuses, [DevModeStatus.disabled, DevModeStatus.enabled]);
+        await subscription.cancel();
+
+        background();
+        await resume();
+        expect(platform.devModeChecks, 3);
+      },
+    );
+
     group('onScreenshot', () {
       test('reports every screenshot, including repeated ones', () async {
         final events = <ScreenshotEvent>[];
@@ -340,6 +383,31 @@ void main() {
     });
   });
 
+  group('DevModeStatus.fromMap', () {
+    test('reads every state', () {
+      expect(DevModeStatus.fromMap({'state': 'active'}), DevModeStatus.enabled);
+      expect(
+        DevModeStatus.fromMap({'state': 'inactive'}),
+        DevModeStatus.disabled,
+      );
+      expect(
+        DevModeStatus.fromMap({'state': 'unknown'}),
+        DevModeStatus.unknown,
+      );
+    });
+
+    test('is unknown for anything unexpected', () {
+      for (final map in [
+        null,
+        <String, Object?>{},
+        {'state': 'other'},
+        {'state': 1},
+      ]) {
+        expect(DevModeStatus.fromMap(map), DevModeStatus.unknown);
+      }
+    });
+  });
+
   group('VpnStatus.fromMap', () {
     test('reads every state', () {
       for (final state in VpnState.values) {
@@ -408,6 +476,29 @@ void main() {
       expect(
         await MethodChannelSecurity().checkPasscode(),
         PasscodeStatus.unknown,
+      );
+    });
+
+    test('checkDevMode asks for the devMode check', () async {
+      messenger.setMockMethodCallHandler(methods, (call) async {
+        expect(call.method, 'check');
+        expect(call.arguments, 'devMode');
+        return {'state': 'active', 'details': <String>[]};
+      });
+      expect(
+        await MethodChannelSecurity().checkDevMode(),
+        DevModeStatus.enabled,
+      );
+    });
+
+    test('checkDevMode is unknown when the native side fails', () async {
+      messenger.setMockMethodCallHandler(
+        methods,
+        (_) async => throw PlatformException(code: 'error'),
+      );
+      expect(
+        await MethodChannelSecurity().checkDevMode(),
+        DevModeStatus.unknown,
       );
     });
 

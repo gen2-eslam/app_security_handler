@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'certificate_pinning.dart';
+import 'dev_mode_status.dart';
 import 'passcode_status.dart';
 import 'platform/method_channel_security.dart';
 import 'platform/security_platform.dart';
@@ -29,6 +30,9 @@ class AppSecurityHandler {
   );
   late final _passcodeMonitor = StatusMonitor<PasscodeStatus>(
     check: _platform.checkPasscode,
+  );
+  late final _devModeMonitor = StatusMonitor<DevModeStatus>(
+    check: _platform.checkDevMode,
   );
   late final _screenshotMonitor = ScreenshotMonitor(_platform);
   late final _screenRecordingMonitor = ScreenRecordingMonitor(_platform);
@@ -69,6 +73,29 @@ class AppSecurityHandler {
   /// This is a broadcast stream, so a listener that joins later only gets the
   /// next change. Call [checkPasscode] for the current status.
   Stream<PasscodeStatus> get onPasscode => _passcodeMonitor.stream;
+
+  /// Checks once whether the developer options are on.
+  ///
+  /// It works on Android. iOS has no public API for its Developer Mode, so the
+  /// answer there is always [DevModeStatus.unknown].
+  ///
+  /// The answer is a risk signal, not proof: developers use their own phones
+  /// too.
+  ///
+  /// Throws a `MissingPluginException` on platforms other than Android and iOS.
+  Future<DevModeStatus> checkDevMode() => _platform.checkDevMode();
+
+  /// Emits the current developer mode status to the first listener, then every
+  /// change.
+  ///
+  /// Optional: nothing is checked until you listen. It checks again each time
+  /// the app returns from the background, because the user has to open the
+  /// system settings to change it. The same status is never emitted twice in a
+  /// row. On iOS it emits [DevModeStatus.unknown] once.
+  ///
+  /// This is a broadcast stream, so a listener that joins later only gets the
+  /// next change. Call [checkDevMode] for the current status.
+  Stream<DevModeStatus> get onDevMode => _devModeMonitor.stream;
 
   /// Emits [ScreenshotEvent.taken] each time the user takes a screenshot of the
   /// app.

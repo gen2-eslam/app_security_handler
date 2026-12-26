@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
 import android.net.ConnectivityManager
+import com.appsecurity.app_security_handler.detectors.DevModeDetector
 import com.appsecurity.app_security_handler.detectors.ObservableThreatDetector
 import com.appsecurity.app_security_handler.detectors.PasscodeDetector
 import com.appsecurity.app_security_handler.detectors.ThreatDetector
@@ -45,6 +46,7 @@ class AppSecurityHandlerPlugin :
             listOf(
                 VpnDetector(connectivityManager),
                 PasscodeDetector(keyguardManager),
+                DevModeDetector(binding.applicationContext.contentResolver),
             ).associateBy { it.id }
 
         methodChannel = MethodChannel(binding.binaryMessenger, CHANNEL)

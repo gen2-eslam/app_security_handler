@@ -24,6 +24,7 @@ class _SecurityPageState extends State<SecurityPage> {
   final _security = AppSecurityHandler.instance;
   late final _changes = _security.onVpnChanged;
   late final _passcode = _security.onPasscode;
+  late final _devMode = _security.onDevMode;
   late final _recording = _security.onScreenRecording;
   VpnStatus? _checked;
   StreamSubscription<ScreenshotEvent>? _screenshotEvents;
@@ -83,6 +84,14 @@ class _SecurityPageState extends State<SecurityPage> {
             stream: _passcode,
             builder: (context, snapshot) => ListTile(
               title: Text('Passcode: ${snapshot.data?.name ?? 'not checked'}'),
+            ),
+          ),
+          StreamBuilder<DevModeStatus>(
+            stream: _devMode,
+            builder: (context, snapshot) => ListTile(
+              title: Text(
+                'Developer mode: ${snapshot.data?.name ?? 'not checked'}',
+              ),
             ),
           ),
           ListTile(title: Text('Screenshots: $_screenshots')),

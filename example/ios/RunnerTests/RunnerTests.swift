@@ -1,3 +1,4 @@
+import Flutter
 import LocalAuthentication
 import UIKit
 import XCTest
@@ -48,6 +49,16 @@ final class PasscodeDetectorTests: XCTestCase {
     XCTAssertEqual(evaluateFailure(code: .notInteractive), .unknown)
     XCTAssertEqual(evaluateFailure(domain: "other", code: .passcodeNotSet), .unknown)
     XCTAssertEqual(PasscodeDetector.evaluate(canEvaluate: false, error: nil).state, .unknown)
+  }
+}
+
+final class DevModeTests: XCTestCase {
+  func testIsUnknownBecauseIosHasNoApiForIt() {
+    var answer: [String: Any]?
+    AppSecurityHandlerPlugin(detectors: []).handle(
+      FlutterMethodCall(methodName: "check", arguments: "devMode")
+    ) { answer = $0 as? [String: Any] }
+    XCTAssertEqual(answer?["state"] as? String, "unknown")
   }
 }
 

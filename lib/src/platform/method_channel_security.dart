@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 
+import '../dev_mode_status.dart';
 import '../passcode_status.dart';
 import '../screen_recording_status.dart';
 import '../screenshot_event.dart';
@@ -36,6 +37,17 @@ class MethodChannelSecurity implements SecurityPlatform {
       );
     } on PlatformException {
       return PasscodeStatus.unknown;
+    }
+  }
+
+  @override
+  Future<DevModeStatus> checkDevMode() async {
+    try {
+      return DevModeStatus.fromMap(
+        await _methods.invokeMapMethod<Object?, Object?>('check', 'devMode'),
+      );
+    } on PlatformException {
+      return DevModeStatus.unknown;
     }
   }
 

@@ -48,6 +48,11 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
       result(true)
       return
     }
+    if call.method == "check", call.arguments as? String == "devMode" {
+      // iOS has no public API for this, so tell Dart that the answer is not known.
+      result(DetectionResult(state: .unknown).asMap)
+      return
+    }
     guard call.method == "check",
       let id = call.arguments as? String,
       let detector = detectors[id]

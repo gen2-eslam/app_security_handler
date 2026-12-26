@@ -1,3 +1,4 @@
+import '../dev_mode_status.dart';
 import '../passcode_status.dart';
 import '../screen_recording_status.dart';
 import '../screenshot_event.dart';
@@ -10,6 +11,8 @@ abstract interface class SecurityPlatform {
   Stream<VpnStatus> get onVpnChanged;
 
   Future<PasscodeStatus> checkPasscode();
+
+  Future<DevModeStatus> checkDevMode();
 
   Stream<ScreenshotEvent> get onScreenshot;
 
