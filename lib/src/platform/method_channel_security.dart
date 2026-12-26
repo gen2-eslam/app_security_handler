@@ -5,6 +5,7 @@ import '../call_state.dart';
 import '../dev_mode_status.dart';
 import '../malware_scan.dart';
 import '../passcode_status.dart';
+import '../screen_protection.dart';
 import '../screen_recording_status.dart';
 import '../screenshot_event.dart';
 import '../security_config.dart';
@@ -70,14 +71,16 @@ class MethodChannelSecurity implements SecurityPlatform {
       .map((event) => ScreenshotEvent.values.byName(event as String));
 
   @override
-  Future<bool> setScreenshotBlocking(
-    bool enabled, {
-    required bool iosSecureField,
-  }) async =>
-      await _methods.invokeMethod<bool>('setScreenshotBlocking', {
+  Future<bool> setProtection(ScreenProtection protection, bool enabled) async =>
+      await _methods.invokeMethod<bool>('setProtection', {
+        'id': protection.name,
         'enabled': enabled,
-        'iosSecureField': iosSecureField,
       }) ??
+      false;
+
+  @override
+  Future<bool> isProtected(ScreenProtection protection) async =>
+      await _methods.invokeMethod<bool>('isProtected', protection.name) ??
       false;
 
   @override
@@ -85,11 +88,6 @@ class MethodChannelSecurity implements SecurityPlatform {
       _screenRecordingEvents.receiveBroadcastStream().map(
         (event) => ScreenRecordingStatus.values.byName(event as String),
       );
-
-  @override
-  Future<bool> setScreenRecordingCover(bool enabled) async =>
-      await _methods.invokeMethod<bool>('setScreenRecordingCover', enabled) ??
-      false;
 
   @override
   Future<ThreatStatus> checkThreat(
@@ -142,20 +140,6 @@ class MethodChannelSecurity implements SecurityPlatform {
   });
 
   @override
-  Future<bool> setAppSwitcherCover(bool enabled) async =>
-      await _methods.invokeMethod<bool>('setAppSwitcherCover', enabled) ??
-      false;
-
-  @override
-  Future<bool> setThirdPartyKeyboardBlocking(bool enabled) async =>
-      !_isAndroid &&
-      (await _methods.invokeMethod<bool>(
-            'setThirdPartyKeyboardBlocking',
-            enabled,
-          ) ??
-          false);
-
-  @override
   Future<void> copySensitive(String text, Duration clearAfter) =>
       _methods.invokeMethod<void>('copySensitive', {
         'text': text,
@@ -174,10 +158,6 @@ class MethodChannelSecurity implements SecurityPlatform {
   static void _requireAndroid(String name) {
     if (!_isAndroid) throw UnsupportedError('$name only works on Android');
   }
-
-  Future<bool> _askAndroid(String method, [Object? arguments]) async =>
-      _isAndroid &&
-      (await _methods.invokeMethod<bool>(method, arguments) ?? false);
 
   @override
   Future<MalwareScan> scanForMalware(MalwareRules rules) async {
@@ -206,31 +186,4 @@ class MethodChannelSecurity implements SecurityPlatform {
           );
           controller.closeSync();
         }, isBroadcast: true);
-
-  @override
-  Future<bool> setOverlayBlocking(bool enabled) =>
-      _askAndroid('setOverlayBlocking', enabled);
-
-  @override
-  Future<bool> setScreenControlBlocking(bool enabled) =>
-      _askAndroid('setScreenControlBlocking', enabled);
-
-  @override
-  Future<bool> setObscuredTouchBlocking(bool enabled) =>
-      _askAndroid('setObscuredTouchBlocking', enabled);
-
-  @override
-  Future<bool> setNativeWindowProtection(bool enabled) =>
-      _askAndroid('setNativeWindowProtection', enabled);
-
-  @override
-  Future<bool> isOverlayBlocked() => _askAndroid('isOverlayBlocked');
-
-  @override
-  Future<bool> isScreenControlBlocked() =>
-      _askAndroid('isScreenControlBlocked');
-
-  @override
-  Future<bool> isScreenshotBlocked() async =>
-      await _methods.invokeMethod<bool>('isScreenshotBlocked') ?? false;
 }

@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart';
+
 import 'platform/security_platform.dart';
 import 'security_config.dart';
+import 'security_mode.dart';
 import 'security_threat.dart';
 import 'server_verifier.dart';
 import 'status_monitor.dart';
@@ -11,25 +14,11 @@ class ThreatChecker {
   /// The Android side uses the same limit.
   static const _allowedOffset = Duration(minutes: 5);
 
-  /// Their answer can change while the app is open. The others are slow, ask
-  /// your server, or need the user to leave the app first.
-  static const _repeatable = {
-    SecurityThreat.root,
-    SecurityThreat.hooks,
-    SecurityThreat.debugger,
-    SecurityThreat.adb,
-    SecurityThreat.unsecureWifi,
-    SecurityThreat.locationSpoofing,
-    SecurityThreat.automation,
-    SecurityThreat.untrustedAccessibility,
-    SecurityThreat.trafficInterception,
-    SecurityThreat.untrustedKeyboard,
-  };
-
   final SecurityPlatform _platform;
   final _monitors = <SecurityThreat, StatusMonitor<ThreatStatus>>{};
   SecurityConfig _config = SecurityConfig();
   ServerVerifier? _server;
+  final _warned = <SecurityThreat>{};
 
   set config(SecurityConfig config) {
     _config = config;
@@ -37,16 +26,53 @@ class ThreatChecker {
     _server = settings != null && settings.isOnThisPlatform
         ? ServerVerifier(_platform, settings)
         : null;
+    _warned.clear();
+    // Checks that are running have used the old values.
+    for (final monitor in _monitors.values) {
+      monitor.refresh();
+    }
   }
+
+  SecurityMode get mode => _config.mode;
 
   /// The checks to run when the app does not ask for a certain one.
   Set<SecurityThreat> get enabled => _config.threats ?? SecurityThreat.standard;
 
   Duration? _intervalOf(SecurityThreat threat) {
-    final isLocal = _server == null || !ServerVerifier.threats.contains(threat);
-    return isLocal && _repeatable.contains(threat)
-        ? _config.recheckInterval
-        : null;
+    final isLocal = _server == null || !threat.byServer;
+    return isLocal && threat.repeats ? _config.recheckInterval : null;
+  }
+
+  /// Tells the developer, once, about a check that cannot find anything because
+  /// its values were not given to `configure`. Silent in release builds.
+  void warnIfNotConfigured(SecurityThreat threat) {
+    if (!kDebugMode || (_server != null && threat.byServer)) return;
+    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+    final config = _config;
+    final missing = switch (threat) {
+      SecurityThreat.appIntegrity when isAndroid =>
+        config.androidPackageName == null &&
+                config.androidCertificateHashes.isEmpty
+            ? 'androidPackageName and androidCertificateHashes'
+            : null,
+      SecurityThreat.appIntegrity =>
+        config.iosBundleIds.isEmpty && config.iosTeamId == null
+            ? 'iosBundleIds and iosTeamId'
+            : null,
+      SecurityThreat.outdatedSystem when isAndroid =>
+        config.minimumAndroidSdk == null &&
+                config.minimumAndroidSecurityPatch == null
+            ? 'minimumAndroidSdk or minimumAndroidSecurityPatch'
+            : null,
+      SecurityThreat.outdatedSystem =>
+        config.minimumIosVersion == null ? 'minimumIosVersion' : null,
+      _ => null,
+    };
+    if (missing == null || !_warned.add(threat)) return;
+    debugPrint(
+      'app_security_handler: ${threat.name} cannot find anything and never '
+      'locks. Call configure() with $missing.',
+    );
   }
 
   /// With [canReuse], a recent verdict of the server is good enough.
@@ -55,7 +81,7 @@ class ThreatChecker {
     bool canReuse = false,
   }) async {
     final server = _server;
-    if (server == null || !ServerVerifier.threats.contains(threat)) {
+    if (server == null || !threat.byServer) {
       return _checkLocally(threat);
     }
     final answer = await server.check(threat, canReuse: canReuse);
@@ -69,6 +95,7 @@ class ThreatChecker {
   }
 
   Future<ThreatStatus> _checkLocally(SecurityThreat threat) async {
+    warnIfNotConfigured(threat);
     if (threat == SecurityThreat.timeSpoofing) {
       final trustedTime = _config.trustedTime;
       if (trustedTime != null) return _compareTime(trustedTime);
@@ -91,14 +118,6 @@ class ThreatChecker {
           interval: () => _intervalOf(threat),
         ),
       );
-
-  Future<Map<SecurityThreat, ThreatStatus>> checkAll() async {
-    final threats = enabled.toList();
-    final results = await Future.wait(
-      threats.map((threat) => check(threat, canReuse: true)),
-    );
-    return Map.fromIterables(threats, results);
-  }
 
   static Future<ThreatStatus> _compareTime(
     Future<DateTime> Function() trustedTime,

@@ -11,14 +11,6 @@ import 'server_verification.dart';
 class ServerVerifier {
   ServerVerifier(this._platform, this._settings);
 
-  static const threats = {
-    SecurityThreat.appIntegrity,
-    SecurityThreat.unofficialStore,
-    SecurityThreat.root,
-    SecurityThreat.bootloader,
-    SecurityThreat.emulator,
-  };
-
   final SecurityPlatform _platform;
   final ServerVerification _settings;
 

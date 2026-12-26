@@ -25,6 +25,54 @@ Your app needs at least the same minimum, or it does not build:
 
 A recent version can still lack the latest security updates.
 
+## Start here
+
+This is enough for most apps:
+
+```dart
+import 'package:app_security_handler/app_security_handler.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  // 1. Before everything else: describe your app.
+  AppSecurityHandler.instance.configure(SecurityConfig(
+    mode: SecurityMode.fromBuild, // Open while you develop, see "Builds for testers"
+    androidPackageName: 'com.example.app',
+    androidCertificateHashes: ['<base64 SHA-256 of the signing certificate>'],
+    iosBundleIds: ['com.example.app'],
+    iosTeamId: 'A1B2C3D4E5',
+  ));
+  runApp(MaterialApp(
+    // 2. Close the app on a dangerous device.
+    builder: (context, child) => SecurityGate(
+      lockOn: const {
+        SecurityThreat.root,
+        SecurityThreat.hooks,
+        SecurityThreat.appIntegrity,
+      },
+      lockedBuilder: (context, threats) => const BlockedPage(),
+      child: child!,
+    ),
+    home: const HomePage(),
+  ));
+}
+
+// 3. Protect the screen while a sensitive page is open.
+const SensitivePage(child: PaymentPage());
+```
+
+In debug builds the console tells you about a check that misses its values. Everything below
+is optional:
+
+| You want to | Read |
+|---|---|
+| Give a build to testers | [Builds for testers](#builds-for-testers) |
+| Choose what is checked | [Optional checks](#optional-checks) |
+| React to a result yourself | [All checks in one stream](#all-checks-in-one-stream) |
+| Protect the connection | [Certificate pinning](#certificate-pinning) |
+| Let your server decide | [Server verification](#server-verification-optional) |
+| See a whole app | [A complete example](#a-complete-example) |
+
 ## Usage
 
 ```dart
@@ -52,6 +100,37 @@ is offline.
 If the user leaves the app, turns on a VPN and comes back, you get the new
 status without adding your own lifecycle code.
 
+### Builds for testers
+
+A release build can lock testers out, because they use emulators, rooted phones and APK
+files. Let the build decide:
+
+```dart
+security.configure(SecurityConfig(mode: SecurityMode.fromBuild));
+```
+
+| Build | Mode |
+|---|---|
+| `flutter run` | `testing` |
+| `flutter build apk --release --dart-define=SECURITY_MODE=testing` | `testing` |
+| `flutter build appbundle --release` | `production` |
+| `flutter run --dart-define=SECURITY_MODE=production` | `production` |
+
+| | `production` | `testing` |
+|---|---|---|
+| Checks, streams and reports | Work | Work the same |
+| `SecurityGate` | Locks | Never locks |
+| Blocking screenshots, recording, overlays, touches, screen control and keyboards, and the app switcher cover | Works | Stays off, and the result is false |
+| `pinnedHttpClient` and `copySensitive` | Work | Work the same |
+
+For your own rules, such as refusing a payment, ask `security.mode`. Without `mode`,
+every build is `production`.
+
+> [!WARNING]
+> Never publish a `testing` build. The mode is fixed when you build, so nobody can switch
+> it in the app, but such an APK has no protection. Use another server or application ID
+> for testers, so that their build cannot reach real accounts.
+
 ### A complete example
 
 [example/lib/secure_app.dart](example/lib/secure_app.dart) is a small payment app that uses
@@ -63,7 +142,7 @@ the package from start to end. It shows an order that works for most apps:
 | 2 | `onSecurityEvent` and `startReporting` | Your pages and your server see what was found |
 | 3 | `SecurityGate` for root, hooks and a changed app | Close the app only for what honest users almost never have |
 | 4 | A warning for a proxy, an unknown keyboard or a call | Honest users have these too |
-| 5 | Block screenshots, overlays and other keyboards on sensitive pages only | They get in the way of normal use |
+| 5 | `SensitivePage` around sensitive pages only | Its protections get in the way of normal use |
 | 6 | `checkThreat` again before a payment | An earlier result can be old |
 | 7 | `pinnedHttpClient` for every request | Stops the interception that step 4 only reports |
 
@@ -191,7 +270,8 @@ listener.
 
 ### Threats
 
-Twenty-three more checks share three methods. Nine of them are [optional](#optional-checks):
+Every check, also the ones above, shares three methods. You
+[choose which ones run](#optional-checks):
 
 ```dart
 security.configure(SecurityConfig(
@@ -254,6 +334,15 @@ check could not run, so do not treat it as safe. `details` says why.
 | `insecureSettings` | Yes | Yes | `threats` |
 | `trafficInterception` | Proxy and added certificates | Proxy | `threats` |
 | `untrustedKeyboard` | Yes | `unknown`, see [keyboards](#keyboards-optional) | `threats` |
+| `vpn` | Yes | Yes | |
+| `passcodeNotSet` | Yes | Yes | |
+| `devMode` | Yes | `unknown` | |
+| `screenshot` | Android 14+ | Yes | `onThreat` or `onSecurityEvent` |
+| `screenRecording` | Android 15+ | Yes | `onThreat` or `onSecurityEvent` |
+| `ongoingCall` | Yes | `unknown` | `onThreat` or `onSecurityEvent` |
+
+The last six are the same checks as `checkVpn`, `checkPasscode`, `checkDevMode`,
+`onScreenshot`, `onScreenRecording` and `onOngoingCall`, which keep working.
 
 Checks that need `threats` are not in `checkAllThreats` and `onSecurityEvent` until you
 [choose them](#optional-checks).
@@ -271,8 +360,17 @@ in again. Honest users cause them too, with a new phone or a reinstall.
 
 ### Optional checks
 
-You choose what `checkAllThreats` and `onSecurityEvent` run. Leave out any check you
-do not want, and add the ones that are off by default:
+`threats` is the one list of what `checkAllThreats`, `onSecurityEvent` and
+`startReporting` run. What is not in it does not run, and is not sent:
+
+```dart
+// Only these two.
+security.configure(SecurityConfig(
+  threats: {SecurityThreat.root, SecurityThreat.vpn},
+));
+```
+
+Or start from the default, leave out what you do not want, and add the ones that are off:
 
 ```dart
 security.configure(SecurityConfig(
@@ -341,8 +439,8 @@ If you need a setting, copy its text to `acceptedSettings` in `SecurityConfig`, 
 
 ### All checks in one stream
 
-`onSecurityEvent` reports every threat, VPN, passcode, developer mode, screenshots,
-screen recording and, on Android, calls:
+`onSecurityEvent` reports every check in `threats`. By default that includes VPN, passcode,
+developer mode, screenshots, screen recording and calls:
 
 ```dart
 security.onSecurityEvent.listen(
@@ -370,8 +468,8 @@ switch (event) {
 ```
 
 `passcodeNotSet` is `detected` when the device has no passcode. The malware scan is
-not in the stream, because it needs your rules. While you listen, Android 14 and later
-tell the user about each screenshot that the app detected it.
+not in the stream, because it needs your rules. With `screenshot` in `threats`, Android 14
+and later tell the user about each screenshot that the app detected it.
 
 ### Server verification (optional)
 
@@ -438,6 +536,40 @@ The app keeps its state and comes back when the threat is gone. `unknown` neithe
 nor unlocks. A check can be wrong about an honest user, so choose few threats and tell
 the user how to reach you.
 
+If you call `configure` later, the gate follows the new values. It cannot lock on `screenshot`,
+because a screenshot never ends.
+
+### Sensitive pages (optional)
+
+`SensitivePage` protects the screen while a page is open:
+
+```dart
+SensitivePage(
+  // Optional. By default ScreenProtection.standard.
+  protections: {...ScreenProtection.standard}..remove(ScreenProtection.screenControl),
+  child: const PaymentPage(),
+)
+```
+
+| `ScreenProtection` | Android | iOS | By default |
+|---|---|---|---|
+| `screenshots` | Yes, recordings too | | Yes |
+| `iosScreenshots` | | Yes, not documented by Apple, see [screenshots](#screenshots) | |
+| `screenRecording` | Covered by `screenshots` | Black cover | Yes |
+| `overlays` | Android 12+ | | Yes |
+| `obscuredTouches` | Yes | | Yes |
+| `screenControl` | Yes, before Android 14 also for TalkBack | | Yes |
+| `thirdPartyKeyboards` | | Yes | Yes |
+| `nativeWindows` | Android 10+ | | Yes |
+| `appSwitcher` | Android 13+ | Yes | |
+
+Sensitive pages can open each other: a protection stays on until the last page that wants it
+closes. The methods below, such as `setScreenshotBlocking`, do the same for the whole app
+until you turn them off, and a page never turns off what you turned on with them.
+
+It protects the whole app as long as the widget is in the tree, so also while another page is
+on top, or for a tab that is kept alive but not shown.
+
 ### Send results to your server (optional)
 
 ```dart
@@ -449,8 +581,10 @@ final reporting = security.startReporting(SecurityReporter(
 await reporting.stop();
 ```
 
-You send with your own client, so pinning and sign-in are yours. Only `detected` results
-are sent, unless you pass `shouldReport`. A report has a random ID, the time, the check
+You send with your own client, so pinning and sign-in are yours. Only the checks in
+[`threats`](#optional-checks) are sent, and only `detected` results, unless you pass
+`shouldReport`. The default `threats` include calls, screenshots and VPN: leave out what your
+server does not need. A report has a random ID, the time, the check
 and its state. `includeDetails` adds what was found, which can name apps on the device:
 tell your users if you turn it on. Reports wait in memory and are sent again after a
 failure, and are lost when the app closes.
@@ -574,53 +708,6 @@ of `sqlite3` 3.x.
 - Do not invent your own encryption, and never put its key in the code.
 
 For a full list, use the [OWASP MASVS](https://mas.owasp.org/MASVS/).
-
-## How it works
-
-| Check | Platform | Method |
-|---|---|---|
-| VPN | Android | Checks whether the app's default network has `TRANSPORT_VPN` |
-| VPN | iOS | Looks for `utun`, `tun`, `tap`, `ppp` or `ipsec` interfaces in the `__SCOPED__` proxy settings |
-| Passcode | Android | Reads `KeyguardManager.isDeviceSecure` |
-| Passcode | iOS | Asks `LAContext` whether `deviceOwnerAuthentication` is possible |
-| Developer mode | Android | Reads `Settings.Global.DEVELOPMENT_SETTINGS_ENABLED` |
-| Screenshots | Android 14+ | `Activity.registerScreenCaptureCallback` |
-| Screenshots | iOS | `userDidTakeScreenshotNotification` |
-| Screenshot blocking | Android | `FLAG_SECURE` on the activity's window |
-| Screenshot blocking | iOS, `iosSecureField` | Moves the window's layer into the layer of a secure `UITextField` |
-| Screen recording | Android 15+ | `WindowManager.addScreenRecordingCallback` |
-| Screen recording | iOS | `UIScreen.isCaptured` and `capturedDidChangeNotification` |
-| Screen recording cover | iOS | A black `UIWindow` above the app |
-| Root | Android | `su` files, root apps, build tags, system properties and mounts |
-| Jailbreak | iOS | Known files, and writing outside the sandbox |
-| Hooks | Both | Code that was changed in memory, loaded libraries and Frida's port, and on Android thread names, open files and Xposed classes |
-| Debugger | Both | `TracerPid` and `Debug` on Android, `P_TRACED` on iOS |
-| Bootloader | Android | The root of trust in a hardware key attestation, checked up to Google's root and against its list of revoked keys |
-| App integrity | Both | The signing certificate on Android, the bundle ID and team ID on iOS |
-| Store | Both | The installer on Android, a provisioning profile on iOS |
-| Device binding | Both | A hashed Android ID, or a random ID in the iOS Keychain |
-| Time | Android 13+ | `SystemClock.currentNetworkTimeClock` |
-| Calls | Android | The mode of `AudioManager` |
-| Accessibility services | Android | The services that are on, and the store that installed them |
-| Biometrics | Android | A key that Android destroys when the enrolled biometrics change |
-| Biometrics | iOS | `LAContext.evaluatedPolicyDomainState`, kept in the Keychain |
-| Location | iOS | `CLLocationSourceInformation.isSimulatedBySoftware`, without linking Core Location |
-| Touches | Android | `View.filterTouchesWhenObscured` |
-| Traffic interception | Android | `ConnectivityManager.getDefaultProxy`, and the authorities in `AndroidCAStore` that are not from the system |
-| Traffic interception | iOS | `CFNetworkCopySystemProxySettings` |
-| Keyboard | Android | The current input method, and the store that installed it |
-| Keyboard blocking | iOS | `application(_:shouldAllowExtensionPointIdentifier:)`, added to the app's delegate |
-| App settings | Android | `FLAG_ALLOW_BACKUP`, `NetworkSecurityPolicy` and the exported components |
-| App settings | iOS | `NSAppTransportSecurity` and `UIFileSharingEnabled` in `Info.plist` |
-| Native windows | Android 10+ | `WindowInspector`, each time a window loses the focus |
-| App switcher | Android 13+ | `Activity.setRecentsScreenshotEnabled` |
-| App switcher | iOS | A black `UIWindow` while the scene is not active |
-
-The Android part adds the `ACCESS_NETWORK_STATE`, `DETECT_SCREEN_CAPTURE`,
-`DETECT_SCREEN_RECORDING` and `HIDE_OVERLAY_WINDOWS` permissions, which Android grants without asking the
-user. It also adds `<queries>` entries for accessibility services, keyboards and apps with an
-icon in the launcher, even if you do not use `untrustedAccessibility`, `untrustedKeyboard`
-or `scanForMalware`.
 
 ## Limits
 
@@ -825,9 +912,44 @@ added to the device, such as those of Charles or Burp.
   `Image.network` are not covered. Flutter web is not supported.
 - Someone who controls the device can remove the check from the app.
 
-## Adding a check
+## How it works
 
-Each native check is a class that implements `ThreatDetector` on Android and iOS. Add
-the class, register it in `ThreatChecks` on both platforms, and add its name to
-`SecurityThreat`. A check that announces changes itself is registered in
-`AppSecurityHandlerPlugin` instead.
+[doc/how_it_works.md](doc/how_it_works.md) has the method behind each check, the permissions
+that the package adds, and how to add a check.
+
+## Credits
+
+These projects gave us ideas. The code here was written for this package, and none of
+theirs is included. They are not affiliated with it and do not endorse it.
+
+| Project | License | What it inspired |
+|---|---|---|
+| [freeRASP](https://github.com/talsec/Free-RASP-Flutter) by Talsec | MIT, with its own terms for the closed parts | The list of threats to check, the VPN checks and the rules of the malware scan |
+| [Kaisel](https://github.com/0xdhanesh/Kaisel) | MIT | iOS: replaced functions, hidden libraries and files, Frida's threads and changed code signing flags |
+| [DetectFrida](https://github.com/darvincisec/DetectFrida) | MIT | Android: comparing code in memory with its file |
+| [Duck Detector](https://github.com/eltavine/Duck-Detector-Refactoring) | Apache 2.0 | Android: replaced Java methods and function tables |
+| [Detect-Any](https://github.com/lotty520/Detect-Any) | Apache 2.0 | Android: certificates mounted over those of the system |
+| [Rootect](https://github.com/SloMR/Rootect) | Apache 2.0 | Android: reading the signature from the APK file |
+| [Securify](https://github.com/RabehX/Securify) | GPL-3.0 | Android: revoked attestation keys, and Play Integrity |
+| [MobSF](https://github.com/MobSF/Mobile-Security-Framework-MobSF) | GPL-3.0 | Android: closing gaps that its Frida scripts use |
+
+The package also uses these libraries, which keep their own licenses:
+
+- [crypto](https://pub.dev/packages/crypto) by the Dart team: BSD 3-Clause.
+- [Play Integrity](https://developer.android.com/google/play/integrity/overview#tos) by
+  Google, on Android: not open source, under Google's terms of service.
+
+## License
+
+Copyright (C) 2026 gen2-eslam
+
+This package is free software under the
+[GNU General Public License, version 3](LICENSE) (`GPL-3.0-only`). It comes without any
+warranty. In short, and the license text is what counts:
+
+- You may use, study, change and share it.
+- If you give others an app or a package that contains it, changed or not, you must license
+  the whole work under the GPL 3.0 and offer its source code.
+- You must keep the copyright and license notices, and say what you changed. You cannot
+  remove them and present the package as your own.
+- You cannot put it in a closed-source app or package that you give to others, free or paid.

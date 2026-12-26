@@ -2,9 +2,10 @@ package com.appsecurity.app_security_handler.screenshots
 
 import android.app.Activity
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
+import com.appsecurity.app_security_handler.windows.ScreenProtection
 
 /** Blocks screenshots and screen recording with `FLAG_SECURE`. */
-internal class ScreenshotBlocker {
+internal class ScreenshotBlocker : ScreenProtection {
     private var activity: Activity? = null
     private var enabled = false
 
@@ -12,16 +13,18 @@ internal class ScreenshotBlocker {
     private var addedFlag = false
 
     /** Whether the current window is blocked, by this class or by the app itself. */
-    val isActive: Boolean
+    override val isActive: Boolean
         get() = (activity?.window?.attributes?.flags ?: 0) and FLAG_SECURE != 0
 
-    fun setEnabled(value: Boolean) {
+    /** Always true, because every Android version has it. */
+    override fun setEnabled(value: Boolean): Boolean {
         enabled = value
         update()
+        return true
     }
 
     /** A recreated activity has a new window, so the flag is added again. */
-    fun setActivity(newActivity: Activity?) {
+    override fun setActivity(newActivity: Activity?) {
         activity = newActivity
         addedFlag = false
         update()

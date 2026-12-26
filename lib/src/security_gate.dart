@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'app_security_handler.dart';
+import 'security_mode.dart';
 import 'security_threat.dart';
 
 /// Shows another screen instead of the app while one of [lockOn] is detected.
@@ -33,7 +35,11 @@ class SecurityGate extends StatefulWidget {
     super.key,
   });
 
-  /// Call `configure` before the gate is built.
+  /// In [SecurityMode.testing] the gate never locks.
+  ///
+  /// [SecurityThreat.screenshot] is ignored: it never ends, so the app would stay
+  /// locked. In debug builds, the console tells you about that, and about a threat
+  /// that needs values from `configure`.
   final Set<SecurityThreat> lockOn;
 
   /// Builds the screen to show, with the threats that were detected.
@@ -56,11 +62,15 @@ class SecurityGate extends StatefulWidget {
 class _SecurityGateState extends State<SecurityGate> {
   final _subscriptions = <SecurityThreat, StreamSubscription<ThreatStatus>>{};
   final _detected = <SecurityThreat>{};
+  late final AppSecurityHandler _security =
+      widget.security ?? AppSecurityHandler.instance;
+  late final StreamSubscription<void> _configured;
 
   @override
   void initState() {
     super.initState();
     _subscribe();
+    _configured = _security.onConfigured.listen((_) => setState(_subscribe));
   }
 
   @override
@@ -71,6 +81,7 @@ class _SecurityGateState extends State<SecurityGate> {
 
   @override
   void dispose() {
+    _configured.cancel();
     for (final subscription in _subscriptions.values) {
       subscription.cancel();
     }
@@ -78,15 +89,25 @@ class _SecurityGateState extends State<SecurityGate> {
   }
 
   void _subscribe() {
-    final security = widget.security ?? AppSecurityHandler.instance;
+    // Also in testing mode, where nobody would notice that production never locks.
+    widget.lockOn.forEach(_security.warnIfNotConfigured);
+    if (kDebugMode && widget.lockOn.contains(SecurityThreat.screenshot)) {
+      debugPrint(
+        'app_security_handler: SecurityGate ignores screenshot, because it never '
+        'ends.',
+      );
+    }
+    final lockOn = _security.mode == SecurityMode.testing
+        ? const <SecurityThreat>{}
+        : widget.lockOn.difference(const {SecurityThreat.screenshot});
     _subscriptions.removeWhere((threat, subscription) {
-      if (widget.lockOn.contains(threat)) return false;
+      if (lockOn.contains(threat)) return false;
       subscription.cancel();
       _detected.remove(threat);
       return true;
     });
-    for (final threat in widget.lockOn) {
-      _subscriptions[threat] ??= security
+    for (final threat in lockOn) {
+      _subscriptions[threat] ??= _security
           .onThreatWithCurrent(threat)
           .listen(
             (status) => _update(threat, status.state),

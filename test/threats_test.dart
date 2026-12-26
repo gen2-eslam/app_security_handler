@@ -81,7 +81,14 @@ void main() {
 
   test('checks every threat', () async {
     final all = await handler.checkAllThreats();
-    expect(all.keys, SecurityThreat.standard);
+    expect(
+      all.keys,
+      SecurityThreat.standard.difference({
+        SecurityThreat.screenshot,
+        SecurityThreat.screenRecording,
+        SecurityThreat.ongoingCall,
+      }),
+    );
     expect(all[SecurityThreat.root]!.state, ThreatState.notDetected);
   });
 
@@ -251,8 +258,6 @@ void main() {
 
   test('Android-only features do not reach iOS', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    expect(await handler.setOverlayBlocking(enabled: true), isFalse);
-    expect(await handler.isScreenControlBlocked(), isFalse);
     await expectLater(
       handler.scanForMalware(const MalwareRules()),
       throwsUnsupportedError,

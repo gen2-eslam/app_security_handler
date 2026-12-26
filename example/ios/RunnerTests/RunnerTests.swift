@@ -900,3 +900,49 @@ final class KeyboardBlockerTests: XCTestCase {
     }
   }
 }
+
+@MainActor
+final class ScreenProtectionsTests: XCTestCase {
+  func testTurnsOffOnlyWhatThisEngineTurnedOn() {
+    var calls: [String] = []
+    let protections = ScreenProtections(switches: [
+      "a": { calls.append("a \($0)"); return $0 },
+      "b": { calls.append("b \($0)"); return $0 },
+      "c": { calls.append("c \($0)"); return $0 },
+    ])
+    XCTAssertTrue(protections.setEnabled("a", true))
+    XCTAssertTrue(protections.setEnabled("b", true))
+    XCTAssertFalse(protections.setEnabled("b", false))
+    XCTAssertFalse(protections.setEnabled("onlyAndroid", true))
+    XCTAssertTrue(protections.isActive("a"))
+    XCTAssertFalse(protections.isActive("b"))
+    calls = []
+    protections.turnOffAll()
+    protections.turnOffAll()
+    XCTAssertEqual(calls, ["a false"])
+    XCTAssertFalse(protections.isActive("a"))
+  }
+
+  func testKeyboardsWorkAgainWhenTheEngineStops() throws {
+    let app = try XCTUnwrap(UIApplication.shared.delegate)
+    func allows() -> Bool? {
+      app.application?(.shared, shouldAllowExtensionPointIdentifier: .keyboard)
+    }
+    let protections = ScreenProtections()
+    XCTAssertTrue(protections.setEnabled("thirdPartyKeyboards", true))
+    XCTAssertEqual(allows(), false)
+    protections.turnOffAll()
+    XCTAssertEqual(allows(), true)
+  }
+
+  func testKnowsEveryProtectionOfIos() {
+    let protections = ScreenProtections()
+    for id in ["screenRecording", "appSwitcher", "thirdPartyKeyboards"] {
+      XCTAssertTrue(protections.setEnabled(id, true), id)
+    }
+    protections.turnOffAll()
+    for id in ["screenshots", "overlays", "nativeWindows"] {
+      XCTAssertFalse(protections.setEnabled(id, true), id)
+    }
+  }
+}

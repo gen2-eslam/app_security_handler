@@ -29,7 +29,7 @@ internal class NativeWindowProtection(
     private val readBlocks: () -> WindowBlocks,
     private val sdkInt: Int = Build.VERSION.SDK_INT,
     private val readWindows: () -> List<View> = ::allWindows,
-) {
+) : ScreenProtection {
     private var activity: Activity? = null
     private var enabled = false
 
@@ -44,15 +44,15 @@ internal class NativeWindowProtection(
             activity?.window?.decorView?.post(::update)
         }
 
-    val isActive get() = enabled && activity != null && sdkInt >= Build.VERSION_CODES.Q
+    override val isActive get() = enabled && activity != null && sdkInt >= Build.VERSION_CODES.Q
 
-    fun setEnabled(value: Boolean): Boolean {
+    override fun setEnabled(value: Boolean): Boolean {
         enabled = value
         update()
         return isActive
     }
 
-    fun setActivity(newActivity: Activity?) {
+    override fun setActivity(newActivity: Activity?) {
         activity = newActivity
         update()
     }

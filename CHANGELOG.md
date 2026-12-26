@@ -1,3 +1,30 @@
+## 1.3.0
+
+* Add a license: GPL 3.0. Apps and packages that include this one and are given to others must
+  be open source under the same license.
+* Credit the projects that inspired the checks in the README.
+* Add `SecurityConfig.mode` for builds that go to testers. In `SecurityMode.testing` the
+  checks still report, but nothing is locked or blocked. `SecurityMode.fromBuild` reads
+  `--dart-define=SECURITY_MODE=testing`. Without `mode`, nothing changes.
+* `SecurityConfig.threats` now chooses every check. VPN, passcode, developer mode,
+  screenshots, screen recording and calls are in `SecurityThreat` too, so `checkThreat`,
+  `onThreat` and `SecurityGate` work with them. They are in `SecurityThreat.standard`, so
+  the default stays the same.
+* **Changed:** if you set `threats` without them, `onSecurityEvent` and `startReporting` no
+  longer run and send those six. Before, they always did.
+* `checkAllThreats` also returns `vpn`, `passcodeNotSet` and `devMode`.
+* `onOngoingCall` tells a later listener about a call that is already running.
+* Add `SensitivePage`, which protects the screen while a page is open and turns the
+  protections off when the last such page closes. `ScreenProtection` lists them.
+* `configure` now also works after the checks have started: `SecurityGate`,
+  `onSecurityEvent`, `onThreat` and the screen protections follow the new values.
+* Debug builds say in the console when `appIntegrity` or `outdatedSystem` misses its values
+  and so can never lock.
+* **Changed:** turning off a protection that an open `SensitivePage` needs leaves it on.
+* Fix iOS: other keyboards stayed blocked after the Flutter engine stopped in an app that is
+  only partly Flutter.
+* README: add "Start here", and move how each check works to `doc/how_it_works.md`.
+
 ## 1.2.0
 
 * Add `setThirdPartyKeyboardBlocking` for iOS, and the optional check `untrustedKeyboard`

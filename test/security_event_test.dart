@@ -92,9 +92,13 @@ void main() {
     platform.threats[SecurityThreat.root] = ThreatState.detected;
     final subscription = handler.onSecurityEvent.listen(events.add);
     await pumpEventQueue();
-    expect(events, hasLength(SecurityThreat.standard.length + 4));
+    // A screenshot or a call is only reported when it happens.
+    expect(events, hasLength(SecurityThreat.standard.length - 2));
     expect(states(), {
-      for (final threat in SecurityThreat.standard)
+      for (final threat in SecurityThreat.standard.difference({
+        SecurityThreat.screenshot,
+        SecurityThreat.ongoingCall,
+      }))
         threat.name: ThreatState.notDetected,
       'root': ThreatState.detected,
       'vpn': ThreatState.notDetected,
@@ -163,10 +167,11 @@ void main() {
       ];
       await pumpEventQueue();
       final checks = platform.threatChecks;
-      expect(checks, SecurityThreat.standard.length);
+      // The other six have a source of their own.
+      expect(checks, SecurityThreat.standard.length - 6);
       others.add(handler.onSecurityEvent.listen(events.add));
       await pumpEventQueue();
-      expect(events, hasLength(SecurityThreat.standard.length + 4));
+      expect(events, hasLength(SecurityThreat.standard.length - 2));
       expect(platform.threatChecks, checks);
       for (final other in others) {
         await other.cancel();
@@ -183,7 +188,7 @@ void main() {
     );
     await pumpEventQueue();
     expect(errors.single, isA<StateError>());
-    expect(events, hasLength(SecurityThreat.standard.length + 3));
+    expect(events, hasLength(SecurityThreat.standard.length - 3));
     await subscription.cancel();
   });
 
@@ -202,6 +207,129 @@ void main() {
     ]) {
       expect(source.hasListener, isFalse);
     }
+  });
+
+  test('runs and reports only what is chosen', () async {
+    platform.threats[SecurityThreat.root] = ThreatState.detected;
+    platform.vpn = VpnState.active;
+    handler.configure(SecurityConfig(threats: {SecurityThreat.root}));
+    final sent = <String>[];
+    final reporting = handler.startReporting(
+      SecurityReporter(
+        send: (reports) async => sent.addAll(reports.map((r) => r.name)),
+        delay: Duration.zero,
+      ),
+    );
+    final subscription = handler.onSecurityEvent.listen(events.add);
+    for (final source in [
+      platform.vpnEvents,
+      platform.recordings,
+      platform.screenshots,
+      platform.calls,
+    ]) {
+      expect(source.hasListener, isFalse);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(states(), {'root': ThreatState.detected});
+    expect(sent, ['root']);
+    expect((await handler.checkAllThreats()).keys, [SecurityThreat.root]);
+    await reporting.stop();
+    await subscription.cancel();
+  });
+
+  test('follows a list that changes while someone listens', () async {
+    handler.configure(SecurityConfig(threats: {SecurityThreat.root}));
+    final subscription = handler.onSecurityEvent.listen(events.add);
+    await pumpEventQueue();
+    expect(states().keys, ['root']);
+    events.clear();
+    handler.configure(SecurityConfig(threats: {SecurityThreat.vpn}));
+    await pumpEventQueue();
+    expect(states().keys, ['vpn']);
+    events.clear();
+    platform.threats[SecurityThreat.root] = ThreatState.detected;
+    await leaveAndReturn();
+    expect(events, isEmpty);
+    await subscription.cancel();
+    expect(platform.vpnEvents.hasListener, isFalse);
+  });
+
+  test('the former separate checks work like every other', () async {
+    platform.vpn = VpnState.active;
+    Future<ThreatState> check(SecurityThreat threat) async =>
+        (await handler.checkThreat(threat)).state;
+    expect(await check(SecurityThreat.vpn), ThreatState.detected);
+    expect(await check(SecurityThreat.passcodeNotSet), ThreatState.detected);
+    expect(await check(SecurityThreat.devMode), ThreatState.unknown);
+    // Nothing is known about these until something happens.
+    expect(await check(SecurityThreat.screenshot), ThreatState.unknown);
+    expect(await check(SecurityThreat.screenRecording), ThreatState.unknown);
+    expect(await check(SecurityThreat.ongoingCall), ThreatState.unknown);
+    expect(platform.threatChecks, 0);
+
+    final seen = <SecurityThreat, List<ThreatState>>{};
+    final subscriptions = [
+      for (final threat in [
+        SecurityThreat.vpn,
+        SecurityThreat.passcodeNotSet,
+        SecurityThreat.devMode,
+        SecurityThreat.screenshot,
+        SecurityThreat.screenRecording,
+        SecurityThreat.ongoingCall,
+      ])
+        handler
+            .onThreat(threat)
+            .listen((status) => (seen[threat] ??= []).add(status.state)),
+    ];
+    await pumpEventQueue();
+    platform.screenshots
+      ..add(ScreenshotEvent.taken)
+      ..add(ScreenshotEvent.taken);
+    platform.calls
+      ..add(CallState.started)
+      ..add(CallState.stopped);
+    await pumpEventQueue();
+    const detected = ThreatState.detected;
+    expect(seen, {
+      SecurityThreat.vpn: [detected],
+      SecurityThreat.passcodeNotSet: [detected],
+      SecurityThreat.devMode: [ThreatState.unknown],
+      SecurityThreat.screenshot: [detected, detected],
+      SecurityThreat.screenRecording: [ThreatState.notDetected],
+      SecurityThreat.ongoingCall: [detected, ThreatState.notDetected],
+    });
+    for (final subscription in subscriptions) {
+      await subscription.cancel();
+    }
+  });
+
+  test('a later listener hears about a call that is running', () async {
+    final first = handler.onOngoingCall.listen((_) {});
+    platform.calls.add(CallState.started);
+    await pumpEventQueue();
+    expect(await handler.onOngoingCall.first, CallState.ongoing);
+    final subscription = handler.onSecurityEvent.listen(events.add);
+    await pumpEventQueue();
+    expect(states()['ongoingCall'], ThreatState.detected);
+    await subscription.cancel();
+    await first.cancel();
+  });
+
+  testWidgets('the gate can lock on a missing passcode', (tester) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: SecurityGate(
+          security: handler,
+          lockOn: const {SecurityThreat.passcodeNotSet},
+          lockedBuilder: (_, _) => const Text('locked'),
+          child: const Text('app'),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('locked'), findsOneWidget);
+    debugDefaultTargetPlatformOverride = null;
   });
 
   test('does not ask for calls on iOS', () async {

@@ -56,18 +56,13 @@ class _FakePlatform implements SecurityPlatform {
   Stream<ScreenshotEvent> get onScreenshot => screenshots.stream;
 
   @override
-  Future<bool> setScreenshotBlocking(
-    bool enabled, {
-    required bool iosSecureField,
-  }) async => enabled;
+  Future<bool> setProtection(ScreenProtection protection, bool enabled) async =>
+      enabled;
 
   final recordings = StreamController<ScreenRecordingStatus>.broadcast();
 
   @override
   Stream<ScreenRecordingStatus> get onScreenRecording => recordings.stream;
-
-  @override
-  Future<bool> setScreenRecordingCover(bool enabled) async => enabled;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -546,7 +541,7 @@ void main() {
 
     test('setScreenshotBlocking returns what the platform answers', () async {
       messenger.setMockMethodCallHandler(methods, (call) async {
-        expect(call.method, 'setScreenshotBlocking');
+        expect(call.method, 'setProtection');
         return (call.arguments as Map)['enabled'];
       });
       final handler = AppSecurityHandler.withPlatform(MethodChannelSecurity());
@@ -570,9 +565,14 @@ void main() {
           enabled: true,
           iosSecureField: true,
         );
+        await handler.setScreenshotBlocking(enabled: true);
         expect(sent, [
-          {'enabled': true, 'iosSecureField': false},
-          {'enabled': true, 'iosSecureField': true},
+          {'id': 'screenshots', 'enabled': true},
+          {'id': 'screenshots', 'enabled': true},
+          {'id': 'iosScreenshots', 'enabled': true},
+          // Now without it.
+          {'id': 'iosScreenshots', 'enabled': false},
+          {'id': 'screenshots', 'enabled': true},
         ]);
       },
     );
@@ -597,12 +597,12 @@ void main() {
 
     test('setScreenRecordingCover returns what the platform answers', () async {
       messenger.setMockMethodCallHandler(methods, (call) async {
-        expect(call.method, 'setScreenRecordingCover');
-        return call.arguments;
+        expect(call.arguments['id'], 'screenRecording');
+        return call.arguments['enabled'];
       });
-      final platform = MethodChannelSecurity();
-      expect(await platform.setScreenRecordingCover(true), isTrue);
-      expect(await platform.setScreenRecordingCover(false), isFalse);
+      final handler = AppSecurityHandler.withPlatform(MethodChannelSecurity());
+      expect(await handler.setScreenRecordingCover(enabled: true), isTrue);
+      expect(await handler.setScreenRecordingCover(enabled: false), isFalse);
     });
 
     test('onVpnChanged shares one native listener', () async {

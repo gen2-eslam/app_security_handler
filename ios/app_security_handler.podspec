@@ -4,13 +4,13 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'app_security_handler'
-  s.version          = '1.2.0'
+  s.version          = '1.3.0'
   s.summary          = 'Runtime security checks for Flutter apps.'
   s.description      = <<-DESC
 Runtime security checks for Flutter apps, starting with VPN detection.
                        DESC
   s.homepage         = 'http://example.com'
-  s.license          = { :file => '../LICENSE' }
+  s.license          = { :type => 'GPL-3.0-only', :file => '../LICENSE' }
   s.author           = { 'Your Company' => 'email@example.com' }
   s.source           = { :path => '.' }
   s.source_files = 'app_security_handler/Sources/**/*.{swift,h,c}'

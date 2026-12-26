@@ -5,9 +5,8 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
   private static let channelName = "app_security_handler"
 
   private let detectors: [String: ThreatDetector]
-  private let screenRecordingCover = ScreenRecordingCover()
-  private let secureFieldBlocker = SecureFieldBlocker()
-  private let appSwitcherCover = AppSwitcherCover()
+  // Register new screen protections in ScreenProtections.
+  private let protections = ScreenProtections()
   private let threats = ThreatChecks()
   @MainActor private lazy var appAttest = AppAttest()
 
@@ -42,29 +41,15 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
-    if call.method == "setScreenshotBlocking" {
-      // iOS has no public API for this, so nothing is blocked unless the app
-      // accepts the undocumented way.
-      let arguments = call.arguments as? [String: Bool]
+    if call.method == "setProtection" {
+      let arguments = call.arguments as? [String: Any]
       result(
-        secureFieldBlocker.setEnabled(
-          arguments?["enabled"] == true && arguments?["iosSecureField"] == true))
+        protections.setEnabled(
+          arguments?["id"] as? String ?? "", arguments?["enabled"] as? Bool == true))
       return
     }
-    if call.method == "setScreenRecordingCover" {
-      screenRecordingCover.setEnabled(call.arguments as? Bool == true)
-      result(true)
-      return
-    }
-    if call.method == "setThirdPartyKeyboardBlocking" {
-      let isEnabled = call.arguments as? Bool == true
-      Task { @MainActor in result(KeyboardBlocker.setEnabled(isEnabled)) }
-      return
-    }
-    if call.method == "setAppSwitcherCover" {
-      let isEnabled = call.arguments as? Bool == true
-      appSwitcherCover.setEnabled(isEnabled)
-      result(isEnabled)
+    if call.method == "isProtected" {
+      result(protections.isActive(call.arguments as? String ?? ""))
       return
     }
     if call.method == "copySensitive" {
@@ -78,10 +63,6 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
     if call.method == "check", call.arguments as? String == "devMode" {
       // iOS has no public API for this, so tell Dart that the answer is not known.
       result(DetectionResult(state: .unknown).asMap)
-      return
-    }
-    if call.method == "isScreenshotBlocked" {
-      result(secureFieldBlocker.isActive)
       return
     }
     if call.method == "checkThreat" {
@@ -132,9 +113,7 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
   }
 
   public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
-    screenRecordingCover.setEnabled(false)
-    _ = secureFieldBlocker.setEnabled(false)
-    appSwitcherCover.setEnabled(false)
+    protections.turnOffAll()
   }
 }
 

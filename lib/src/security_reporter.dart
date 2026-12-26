@@ -134,18 +134,14 @@ class SecurityReporting {
         time: DateTime.now().toUtc(),
         name: event.name,
         state: event.state,
-        details: _reporter.includeDetails ? _detailsOf(event) : const [],
+        details: _reporter.includeDetails
+            ? event.threatStatus.details
+            : const [],
       ),
     );
     if (_queue.length > _reporter.maxQueued) _queue.removeAt(0);
     if (!_isSending && !(_timer?.isActive ?? false)) _schedule(_reporter.delay);
   }
-
-  static List<String> _detailsOf(SecurityEvent event) => switch (event) {
-    ThreatEvent(:final status) => status.details,
-    VpnEvent(:final status) => status.interfaces,
-    _ => const [],
-  };
 
   void _schedule(Duration delay) => _timer = Timer(delay, _send);
 

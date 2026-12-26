@@ -3,26 +3,26 @@ import 'package:flutter/foundation.dart';
 /// A sign that the device or the app is not safe.
 enum SecurityThreat {
   /// The device is rooted or jailbroken.
-  root,
+  root(repeats: true, byServer: true),
 
   /// A hooking framework such as Frida or LSPosed is inside the app, or code was
   /// changed in memory. Then `details` has the library, such as `code:libc.so`.
-  hooks,
+  hooks(repeats: true),
 
   /// A debugger is attached. On Android, also that the app allows one, so debug
   /// builds are always reported.
-  debugger,
+  debugger(repeats: true),
 
   /// The app runs in an emulator or the iOS Simulator.
-  emulator,
+  emulator(byServer: true),
 
   /// The app does not have the name or signature given to `configure`. It is
   /// unknown until you configure it.
-  appIntegrity,
+  appIntegrity(byServer: true),
 
   /// The app was not installed from Google Play, a store given to `configure`,
   /// the App Store or TestFlight.
-  unofficialStore,
+  unofficialStore(byServer: true),
 
   /// The device keeps keys in software instead of secure hardware.
   secureHardwareMissing,
@@ -40,7 +40,7 @@ enum SecurityThreat {
   timeSpoofing,
 
   /// USB or wireless debugging is on. Android only.
-  adb,
+  adb(repeats: true),
 
   /// The app was built without obfuscation: the Dart code on both platforms, and
   /// the Java and Kotlin code on Android. Debug builds are always reported.
@@ -51,27 +51,27 @@ enum SecurityThreat {
   multiInstance,
 
   /// The Wi-Fi is open or uses WEP. Android 12 or later only.
-  unsecureWifi,
+  unsecureWifi(repeats: true),
 
   /// An app or a computer supplied the last known location. Only if your app
   /// already has the location permission.
-  locationSpoofing,
+  locationSpoofing(repeats: true),
 
   /// A tool such as Appium is installed, or a test drives the app. Android only.
-  automation,
+  automation(repeats: true),
 
   /// The bootloader is unlocked, Android was changed, or the key that proves
   /// otherwise is revoked. Android only.
   ///
   /// It downloads Google's list of revoked keys at most once a day, and is
   /// unknown without it.
-  bootloader,
+  bootloader(byServer: true),
 
   /// An accessibility service is on that is not part of the system, not from
   /// Google Play or a store given to `configure`, and not in
   /// `trustedAccessibilityApps`. Malware uses such services to read the screen
   /// and tap for the user. Android only. Not in [standard].
-  untrustedAccessibility,
+  untrustedAccessibility(repeats: true),
 
   /// A fingerprint or face was added, or all of them were removed, since the
   /// first check. It stays detected until you call `trustCurrentDevice`. Not in
@@ -92,13 +92,59 @@ enum SecurityThreat {
   /// Android, trusts a certificate authority that was added to it. Companies and
   /// schools do that too, so use `pinnedHttpClient` to stop it. iOS does not tell
   /// apps about added certificates. Not in [standard].
-  trafficInterception,
+  trafficInterception(repeats: true),
 
   /// The user's keyboard is not part of the system, not from Google Play or a store
   /// given to `configure`, and not in `trustedKeyboards`. It can read everything
   /// that the user types. Android only: on iOS, use
   /// `setThirdPartyKeyboardBlocking`. Not in [standard].
-  untrustedKeyboard;
+  untrustedKeyboard(repeats: true),
+
+  /// A VPN is running. `details` has its network interfaces. `checkVpn` answers
+  /// with a type of its own.
+  vpn,
+
+  /// The device has no passcode, PIN, pattern or password. Like `checkPasscode`.
+  passcodeNotSet,
+
+  /// The developer options are on. Android only. Like `checkDevMode`.
+  devMode,
+
+  /// The user took a screenshot. It is reported each time and never becomes
+  /// `notDetected`. Android 14 and later tell the user that the app detected it.
+  /// Like `onScreenshot`.
+  ///
+  /// Only for `onThreat` and `onSecurityEvent`: there is nothing to check at
+  /// other times.
+  screenshot(onlyEvents: true),
+
+  /// The app is being recorded. Like `onScreenRecording`, and only for `onThreat`
+  /// and `onSecurityEvent`.
+  screenRecording(onlyEvents: true),
+
+  /// The user is on a phone or internet call. Android only. Like `onOngoingCall`,
+  /// and only for `onThreat` and `onSecurityEvent`.
+  ongoingCall(onlyEvents: true);
+
+  const SecurityThreat({
+    this.repeats = false,
+    this.byServer = false,
+    this.onlyEvents = false,
+  });
+
+  /// Whether the answer can change while the app is open, so that
+  /// `SecurityConfig.recheckInterval` counts. The others are slow, ask your
+  /// server, or need the user to leave the app first.
+  @internal
+  final bool repeats;
+
+  /// Whether `ServerVerification` can decide it.
+  @internal
+  final bool byServer;
+
+  /// Whether it is only known when it happens, so that there is nothing to check.
+  @internal
+  final bool onlyEvents;
 
   /// The checks that run when `SecurityConfig.threats` is not set.
   static const Set<SecurityThreat> standard = {
@@ -116,6 +162,12 @@ enum SecurityThreat {
     locationSpoofing,
     automation,
     bootloader,
+    vpn,
+    passcodeNotSet,
+    devMode,
+    screenshot,
+    screenRecording,
+    ongoingCall,
   };
 }
 

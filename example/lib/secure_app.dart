@@ -1,7 +1,14 @@
 /// A small payment app that uses the package from start to end:
 ///
 /// ```sh
-/// flutter run --release -t lib/secure_app.dart
+/// # While you develop: nothing locks.
+/// flutter run -t lib/secure_app.dart
+///
+/// # An APK for testers: fast like the real app, but nothing locks.
+/// flutter build apk --release -t lib/secure_app.dart --dart-define=SECURITY_MODE=testing
+///
+/// # For your users: everything is on.
+/// flutter build appbundle --release -t lib/secure_app.dart --obfuscate --split-debug-info=build/symbols
 /// ```
 ///
 /// Copy the parts you need, and replace everything marked with TODO.
@@ -39,6 +46,8 @@ void main() {
 // ---------------------------------------------------------------- Your rules
 
 final securityConfig = SecurityConfig(
+  // Testing in debug builds and with --dart-define=SECURITY_MODE=testing.
+  mode: SecurityMode.fromBuild,
   // TODO: without these values, appIntegrity is `unknown` and never locks.
   // androidPackageName: 'com.example.app',
   // androidCertificateHashes: ['<base64 SHA-256 from the Play Console>'],
@@ -56,14 +65,15 @@ final securityConfig = SecurityConfig(
 );
 
 /// Closes the app. Only threats that honest users almost never have.
-///
-/// Empty while you develop, because a debug build causes some of them.
-const lockOn = kReleaseMode
-    ? {SecurityThreat.root, SecurityThreat.hooks, SecurityThreat.appIntegrity}
-    : <SecurityThreat>{};
+/// In testing mode, SecurityGate does not lock.
+const lockOn = {
+  SecurityThreat.root,
+  SecurityThreat.hooks,
+  SecurityThreat.appIntegrity,
+};
 
 /// Stops a payment, but not the app.
-const refusePaymentOn = {...lockOn, if (kReleaseMode) SecurityThreat.debugger};
+const refusePaymentOn = {...lockOn, SecurityThreat.debugger};
 
 /// Asks the user first. Honest users can have all of these.
 const warnings = {
@@ -85,6 +95,12 @@ class SecurityMonitor extends ChangeNotifier {
     _states[event.name] = event.state;
     notifyListeners();
   }, onError: (Object error) => debugPrint('A check failed: $error'));
+
+  /// For testers.
+  List<String> get detected => [
+    for (final MapEntry(key: name, value: state) in _states.entries)
+      if (state == ThreatState.detected) name,
+  ];
 
   List<String> get activeWarnings => [
     for (final MapEntry(key: name, value: text) in warnings.entries)
@@ -216,12 +232,15 @@ class HomePage extends StatelessWidget {
     appBar: AppBar(title: const Text('Secure app')),
     body: Column(
       children: [
+        if (security.mode == SecurityMode.testing) const TestingBanner(),
         const Warnings(),
         ListTile(
           title: const Text('New payment'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
+              // Protects the screen while the page is open. Use it for every page with
+              // passwords, cards or private data.
               builder: (_) => const SensitivePage(child: PaymentPage()),
             ),
           ),
@@ -239,6 +258,21 @@ class HomePage extends StatelessWidget {
   );
 }
 
+/// Tells testers that this build is open, and what the checks found.
+class TestingBanner extends StatelessWidget {
+  const TestingBanner({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: monitor,
+    builder: (context, _) => ListTile(
+      tileColor: Colors.amber,
+      title: const Text('TESTING: nothing is locked or blocked'),
+      subtitle: Text('Detected: ${monitor.detected.join(', ')}'),
+    ),
+  );
+}
+
 class Warnings extends StatelessWidget {
   const Warnings({super.key});
 
@@ -252,48 +286,6 @@ class Warnings extends StatelessWidget {
       ],
     ),
   );
-}
-
-/// Turns the protections on while [child] is open. Put it around every page with
-/// passwords, cards or private data.
-class SensitivePage extends StatefulWidget {
-  const SensitivePage({required this.child, super.key});
-
-  final Widget child;
-
-  @override
-  State<SensitivePage> createState() => _SensitivePageState();
-}
-
-class _SensitivePageState extends State<SensitivePage> {
-  /// One sensitive page can open another, so only the last one turns them off.
-  static int _open = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    if (_open++ == 0) unawaited(_protect(true));
-  }
-
-  @override
-  void dispose() {
-    if (--_open == 0) unawaited(_protect(false));
-    super.dispose();
-  }
-
-  static Future<void> _protect(bool enabled) => Future.wait([
-    security.setScreenshotBlocking(enabled: enabled), // Android
-    security.setScreenRecordingCover(enabled: enabled), // iOS
-    security.setThirdPartyKeyboardBlocking(enabled: enabled), // iOS
-    security.setOverlayBlocking(enabled: enabled), // Android 12+
-    security.setObscuredTouchBlocking(enabled: enabled), // Android
-    // Before Android 14, blind users cannot use the page meanwhile.
-    security.setScreenControlBlocking(enabled: enabled), // Android
-    security.setNativeWindowProtection(enabled: enabled), // Android 10+
-  ]);
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }
 
 class PaymentPage extends StatefulWidget {
@@ -337,7 +329,7 @@ class _PaymentPageState extends State<PaymentPage> {
 
   Future<String> _tryToPay(String account, int amount) async {
     final check = await monitor.checkBeforePayment();
-    if (check.detected.isNotEmpty) {
+    if (security.mode == SecurityMode.production && check.detected.isNotEmpty) {
       return 'Payments are off on this device: ${check.detected.join(', ')}';
     }
     final risks = monitor.activeWarnings;

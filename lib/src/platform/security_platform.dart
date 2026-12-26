@@ -4,6 +4,7 @@ import '../call_state.dart';
 import '../dev_mode_status.dart';
 import '../malware_scan.dart';
 import '../passcode_status.dart';
+import '../screen_protection.dart';
 import '../screen_recording_status.dart';
 import '../screenshot_event.dart';
 import '../security_config.dart';
@@ -23,18 +24,15 @@ abstract interface class SecurityPlatform {
 
   Stream<ScreenshotEvent> get onScreenshot;
 
-  /// Returns whether screenshots are blocked by the platform. iOS only blocks
-  /// them with [iosSecureField].
-  Future<bool> setScreenshotBlocking(
-    bool enabled, {
-    required bool iosSecureField,
-  });
+  /// Returns whether it is on now, or for some whether the platform has it.
+  /// False for one that the platform does not have.
+  Future<bool> setProtection(ScreenProtection protection, bool enabled);
+
+  /// Whether it is on now.
+  Future<bool> isProtected(ScreenProtection protection);
 
   /// Reports the current status first, then every change.
   Stream<ScreenRecordingStatus> get onScreenRecording;
-
-  /// Returns whether the platform has a cover.
-  Future<bool> setScreenRecordingCover(bool enabled);
 
   Future<ThreatStatus> checkThreat(
     SecurityThreat threat,
@@ -60,25 +58,6 @@ abstract interface class SecurityPlatform {
   Future<Uint8List?> appIcon(String packageName);
 
   Stream<CallState> get onOngoingCall;
-
-  Future<bool> setOverlayBlocking(bool enabled);
-
-  Future<bool> setScreenControlBlocking(bool enabled);
-
-  Future<bool> isOverlayBlocked();
-
-  Future<bool> isScreenControlBlocked();
-
-  Future<bool> isScreenshotBlocked();
-
-  Future<bool> setObscuredTouchBlocking(bool enabled);
-
-  Future<bool> setNativeWindowProtection(bool enabled);
-
-  Future<bool> setAppSwitcherCover(bool enabled);
-
-  /// Always false on Android.
-  Future<bool> setThirdPartyKeyboardBlocking(bool enabled);
 
   /// iOS removes the text itself after [clearAfter].
   Future<void> copySensitive(String text, Duration clearAfter);

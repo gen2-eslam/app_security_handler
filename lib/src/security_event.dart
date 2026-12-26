@@ -27,7 +27,7 @@ sealed class SecurityEvent {
   String toString() => 'SecurityEvent($name: ${state.name})';
 }
 
-/// One of the [SecurityThreat]s.
+/// A [SecurityThreat] that has no event type of its own.
 final class ThreatEvent extends SecurityEvent {
   const ThreatEvent(this.threat, this.status);
 
@@ -139,5 +139,14 @@ final class OngoingCallEvent extends SecurityEvent {
   ThreatState get state => switch (call) {
     CallState.started || CallState.ongoing => ThreatState.detected,
     CallState.stopped => ThreatState.notDetected,
+  };
+}
+
+/// The same result in the form that all checks share.
+extension SecurityEventStatus on SecurityEvent {
+  ThreatStatus get threatStatus => switch (this) {
+    ThreatEvent(:final status) => status,
+    VpnEvent(:final status) => ThreatStatus(state, details: status.interfaces),
+    _ => ThreatStatus(state),
   };
 }

@@ -90,7 +90,12 @@ void main() {
   test('nothing changes without it', () async {
     final all = await handler.checkAllThreats();
     expect(proofs, isEmpty);
-    expect(local.toSet(), SecurityThreat.standard.map((t) => t.name).toSet());
+    // VPN, passcode and developer mode do not go through `checkThreat`.
+    expect(all.keys.map((t) => t.name).toSet().difference(local.toSet()), {
+      'vpn',
+      'passcodeNotSet',
+      'devMode',
+    });
     expect(all.values.map((s) => s.source).toSet(), {ThreatSource.local});
   });
 

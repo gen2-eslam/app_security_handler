@@ -76,6 +76,13 @@ class StatusMonitor<T extends Object> {
     }
   }
 
+  /// Checks again now if someone listens, and reads the interval again.
+  void refresh() {
+    if (_lifecycle == null) return;
+    _startTimer();
+    _recheck();
+  }
+
   void _startTimer() {
     _stopTimer();
     final interval = _interval?.call();

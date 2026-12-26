@@ -8,22 +8,21 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
 
 /** A setting of the activity's window that is applied again to a new activity. */
-internal abstract class WindowProtection {
+internal abstract class WindowProtection : ScreenProtection {
     private var activity: Activity? = null
     private var enabled = false
 
-    /** Whether the current window has the protection. */
-    var isActive = false
+    final override var isActive = false
         private set
 
     /** Returns [isActive] after the change. */
-    fun setEnabled(value: Boolean): Boolean {
+    override fun setEnabled(value: Boolean): Boolean {
         enabled = value
         update()
         return isActive
     }
 
-    fun setActivity(newActivity: Activity?) {
+    override fun setActivity(newActivity: Activity?) {
         activity = newActivity
         isActive = false
         update()

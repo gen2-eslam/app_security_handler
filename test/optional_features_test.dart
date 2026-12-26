@@ -24,6 +24,9 @@ void main() {
     answer = (_) => true;
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
+      if (call.method == 'check') {
+        return {'state': 'inactive', 'details': <String>[]};
+      }
       if (call.method != 'checkThreat') return answer(call);
       final id = (call.arguments as Map)['id'];
       return {'state': states[id] ?? 'inactive', 'details': <String>[]};
@@ -63,7 +66,10 @@ void main() {
         SecurityThreat.untrustedKeyboard,
       };
       expect(standard.keys.toSet().intersection(optional), isEmpty);
-      expect({...standard.keys, ...optional}, SecurityThreat.values.toSet());
+      expect({
+        ...SecurityThreat.standard,
+        ...optional,
+      }, SecurityThreat.values.toSet());
 
       handler.configure(
         SecurityConfig(threats: {SecurityThreat.root, ...optional}),
@@ -206,32 +212,14 @@ void main() {
       expect(await handler.setObscuredTouchBlocking(enabled: true), isTrue);
       expect(await handler.setNativeWindowProtection(enabled: true), isTrue);
       expect(await handler.setAppSwitcherCover(enabled: true), isTrue);
-      expect(calls.map((c) => c.method), [
-        'setObscuredTouchBlocking',
-        'setNativeWindowProtection',
-        'setAppSwitcherCover',
+      expect(calls.map((c) => c.method).toSet(), {'setProtection'});
+      expect(calls.map((c) => c.arguments), [
+        {'id': 'obscuredTouches', 'enabled': true},
+        {'id': 'nativeWindows', 'enabled': true},
+        {'id': 'appSwitcher', 'enabled': true},
       ]);
-    });
-
-    test('that only Android has are false on iOS', () async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      final answers = [
-        await handler.setObscuredTouchBlocking(enabled: true),
-        await handler.setNativeWindowProtection(enabled: true),
-      ];
-      debugDefaultTargetPlatformOverride = null;
-      expect(answers, [false, false]);
-      expect(calls, isEmpty);
-    });
-
-    test('of other keyboards only work on iOS', () async {
-      expect(await handler.setThirdPartyKeyboardBlocking(enabled: true), false);
-      expect(calls, isEmpty);
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      final answer = await handler.setThirdPartyKeyboardBlocking(enabled: true);
-      debugDefaultTargetPlatformOverride = null;
-      expect(answer, isTrue);
-      expect(calls.single.arguments, isTrue);
+      answer = (_) => false;
+      expect(await handler.setOverlayBlocking(enabled: true), isFalse);
     });
   });
 
@@ -324,7 +312,118 @@ void main() {
     });
   });
 
+  group('SecurityMode', () {
+    test('is production unless the app or the build says otherwise', () {
+      expect(handler.mode, SecurityMode.production);
+      expect(SecurityConfig().mode, SecurityMode.production);
+      // Tests are a debug build.
+      expect(SecurityMode.fromBuild, SecurityMode.testing);
+    });
+
+    test('testing blocks nothing, but can turn a block off', () async {
+      final blocks = [
+        handler.setScreenshotBlocking,
+        handler.setScreenRecordingCover,
+        handler.setOverlayBlocking,
+        handler.setScreenControlBlocking,
+        handler.setObscuredTouchBlocking,
+        handler.setNativeWindowProtection,
+        handler.setAppSwitcherCover,
+        handler.setThirdPartyKeyboardBlocking,
+      ];
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      handler.configure(SecurityConfig(mode: SecurityMode.testing));
+      final answers = [for (final block in blocks) await block(enabled: true)];
+      final whileTesting = calls.length;
+      await handler.setAppSwitcherCover(enabled: false);
+      debugDefaultTargetPlatformOverride = null;
+      expect(answers, everyElement(isFalse));
+      expect(whileTesting, 0);
+      expect(calls.single.arguments, {'id': 'appSwitcher', 'enabled': false});
+    });
+
+    testWidgets('testing reports threats, but the gate stays open', (
+      tester,
+    ) async {
+      states['root'] = 'active';
+      handler.configure(SecurityConfig(mode: SecurityMode.testing));
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SecurityGate(
+            security: handler,
+            lockOn: const {SecurityThreat.root},
+            lockedBuilder: (_, _) => const Text('locked'),
+            onLocked: (_) => fail('locked'),
+            child: const Text('app'),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('app'), findsOneWidget);
+      final root = await handler.checkThreat(SecurityThreat.root);
+      expect(root.state, ThreatState.detected);
+    });
+  });
+
   group('SecurityGate', () {
+    Widget gate(Set<SecurityThreat> lockOn) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: SecurityGate(
+        security: handler,
+        lockOn: lockOn,
+        lockedBuilder: (_, _) => const Text('locked'),
+        child: const Text('app'),
+      ),
+    );
+
+    testWidgets('follows a configuration that comes late', (tester) async {
+      states['appIntegrity'] = 'unknown';
+      await tester.pumpWidget(gate({SecurityThreat.appIntegrity}));
+      await tester.pump();
+      expect(find.text('app'), findsOneWidget);
+
+      states['appIntegrity'] = 'active';
+      handler.configure(SecurityConfig(androidPackageName: 'com.app'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('locked'), findsOneWidget);
+
+      handler.configure(SecurityConfig(mode: SecurityMode.testing));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('app'), findsOneWidget);
+    });
+
+    testWidgets('says what can never lock, also in testing', (tester) async {
+      final messages = <String>[];
+      final original = debugPrint;
+      debugPrint = (message, {wrapWidth}) => messages.add(message!);
+      final lockOn = {
+        SecurityThreat.root,
+        SecurityThreat.appIntegrity,
+        SecurityThreat.outdatedSystem,
+        SecurityThreat.screenshot,
+      };
+      handler.configure(SecurityConfig(mode: SecurityMode.testing));
+      await tester.pumpWidget(gate(lockOn));
+      final incomplete = [...messages];
+      messages.clear();
+      handler.configure(
+        SecurityConfig(androidPackageName: 'com.app', minimumAndroidSdk: 30),
+      );
+      await tester.pump();
+      await tester.pump();
+      debugPrint = original;
+      expect(incomplete, [
+        contains('androidPackageName and androidCertificateHashes'),
+        contains('minimumAndroidSdk or'),
+        contains('ignores screenshot'),
+      ]);
+      expect(messages, [contains('ignores screenshot')]);
+      expect(find.text('app'), findsOneWidget);
+    });
+
     testWidgets(
       'hides the app while a threat is detected, and keeps its state',
       (tester) async {

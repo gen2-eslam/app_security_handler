@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'security_mode.dart';
 import 'security_threat.dart';
 import 'server_verification.dart';
 
@@ -10,6 +11,7 @@ class SecurityConfig {
   /// Throws an [ArgumentError] if a certificate hash, [iosTeamId],
   /// [minimumIosVersion] or [recheckInterval] is not valid.
   SecurityConfig({
+    this.mode = SecurityMode.production,
     this.androidPackageName,
     this.androidCertificateHashes = const [],
     this.androidStores = const [],
@@ -57,6 +59,10 @@ class SecurityConfig {
     }
   }
 
+  /// Use [SecurityMode.fromBuild] to leave the app open in debug builds and in
+  /// builds for testers. By default [SecurityMode.production] in every build.
+  final SecurityMode mode;
+
   final String? androidPackageName;
 
   /// The base64 SHA-256 hashes of the certificates that can sign the app. With
@@ -76,8 +82,9 @@ class SecurityConfig {
   /// Lets your server decide some of the checks.
   final ServerVerification? serverVerification;
 
-  /// The checks that `checkAllThreats` and `onSecurityEvent` run. Leave out the
-  /// ones you do not want, or add the optional ones:
+  /// Everything that `checkAllThreats`, `onSecurityEvent` and `startReporting`
+  /// run. Name only what you want, such as `{SecurityThreat.root}`, or start from
+  /// the default:
   ///
   /// ```dart
   /// threats: {
