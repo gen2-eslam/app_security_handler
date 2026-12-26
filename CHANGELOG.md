@@ -1,4 +1,4 @@
-## 0.0.1
+## 1.0.0
 
 * Require Android 11 (API level 30) and iOS 18 or later.
 * Add VPN detection for Android and iOS with `checkVpn` and `onVpnChanged`.

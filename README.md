@@ -252,9 +252,9 @@ security.configure(SecurityConfig(
   }..remove(SecurityThreat.emulator),
 
   // For outdatedSystem. Set only what you need.
-  minimumAndroidSdk: 29,
+  minimumAndroidSdk: 34,
   minimumAndroidSecurityPatch: DateTime(2025),
-  minimumIosVersion: '17.0',
+  minimumIosVersion: '18.7',
 
   // For untrustedAccessibility: apps to accept from any source.
   trustedAccessibilityApps: ['com.example.reader'],

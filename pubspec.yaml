@@ -1,6 +1,6 @@
 name: app_security_handler
 description: "Runtime security checks for Flutter apps, starting with VPN detection on Android and iOS."
-version: 0.0.1
+version: 1.0.0
 homepage:
 
 environment:

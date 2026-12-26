@@ -36,8 +36,8 @@ class _SecurityPageState extends State<SecurityPage> {
       SecurityConfig(
         threats: SecurityThreat.values.toSet(),
         recheckInterval: const Duration(seconds: 10),
-        minimumAndroidSdk: 29,
-        minimumIosVersion: '17.0',
+        minimumAndroidSdk: 34,
+        minimumIosVersion: '18.7',
       ),
     );
     _subscription = _security.onSecurityEvent.listen(
