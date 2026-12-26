@@ -16,6 +16,7 @@
   ADB, obfuscation, multi-instance, unsecure Wi-Fi, location spoofing,
   automation and bootloader. The bootloader check
   downloads Google's list of revoked attestation keys.
+* Add `onSecurityEvent`, one stream with the results of all the checks.
 * Add optional server verification with Play Integrity and App Attest through
   `SecurityConfig.serverVerification`, and `ThreatStatus.source`.
 * Add `scanForMalware`, `onOngoingCall`, `setOverlayBlocking` and

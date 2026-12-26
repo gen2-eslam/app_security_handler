@@ -178,27 +178,8 @@ security.onThreat(SecurityThreat.hooks).listen((status) {});
 
 `onThreat`, `onVpnChanged`, `onPasscode` and `onDevMode` check again each time the
 app returns from the background, as long as someone listens. You do not need your
-own `AppLifecycleListener`. To follow every check that can change while the app is
-away:
-
-```dart
-for (final threat in const [
-  SecurityThreat.locationSpoofing,
-  SecurityThreat.timeSpoofing,
-  SecurityThreat.unsecureWifi,
-  SecurityThreat.adb,
-  SecurityThreat.automation,
-  SecurityThreat.hooks,
-  SecurityThreat.debugger,
-  SecurityThreat.root,
-]) {
-  security.onThreat(threat).listen((status) {
-    if (status.state == ThreatState.detected) {
-      // Handle it.
-    }
-  });
-}
-```
+own `AppLifecycleListener`. To follow everything at once, see
+[all checks in one stream](#all-checks-in-one-stream).
 
 Only changes are reported. `locationSpoofing` reads the last known location, so it
 stays `detected` after the fake GPS app stops, until the device gets a real
@@ -237,6 +218,40 @@ echo "<SHA-256 fingerprint AA:BB:...>" | xxd -r -p | base64
 `deviceBinding` and `deviceIdChanged` compare with the first check, and stay
 `detected` until you call `trustCurrentDevice()`. Do so after the user has signed
 in again.
+
+### All checks in one stream
+
+`onSecurityEvent` reports every threat, VPN, passcode, developer mode, screenshots,
+screen recording and, on Android, calls:
+
+```dart
+security.onSecurityEvent.listen(
+  (event) {
+    if (event.state == ThreatState.detected) {
+      log('${event.name} detected'); // For example "root detected"
+    }
+  },
+  onError: (Object error) => log('A check failed: $error'),
+);
+```
+
+Every new listener first gets the current results, one by one as the checks finish,
+and then only changes. `event.state` is `detected`, `notDetected` or `unknown` for
+every check. For the details, use the type:
+
+```dart
+switch (event) {
+  case ThreatEvent(threat: SecurityThreat.root, :final status):
+    log(status.details);
+  case VpnEvent(:final status):
+    log(status.interfaces);
+  default:
+}
+```
+
+`passcodeNotSet` is `detected` when the device has no passcode. The malware scan is
+not in the stream, because it needs your rules. While you listen, Android 14 and later
+tell the user about each screenshot that the app detected it.
 
 ### Server verification (optional)
 

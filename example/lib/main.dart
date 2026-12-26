@@ -22,38 +22,33 @@ class SecurityPage extends StatefulWidget {
 
 class _SecurityPageState extends State<SecurityPage> {
   final _security = AppSecurityHandler.instance;
-  late final _changes = _security.onVpnChanged;
-  late final _passcode = _security.onPasscode;
-  late final _devMode = _security.onDevMode;
-  late final _recording = _security.onScreenRecording;
-  VpnStatus? _checked;
-  StreamSubscription<ScreenshotEvent>? _screenshotEvents;
-  String _screenshots = 'none yet';
-  int _screenshotCount = 0;
+  final _events = <String, SecurityEvent>{};
+  late final StreamSubscription<SecurityEvent> _subscription;
+  int _screenshots = 0;
   bool _blocking = false;
   bool _covering = false;
-  Map<SecurityThreat, ThreatStatus> _threats = const {};
 
   @override
   void initState() {
     super.initState();
-    _check();
-    _screenshotEvents = _security.onScreenshot.listen(
-      (event) => setState(() {
-        _screenshots = switch (event) {
-          ScreenshotEvent.taken => 'taken ${++_screenshotCount}',
-          ScreenshotEvent.unsupported => 'unsupported',
-        };
-      }),
-      onError: (Object error) => setState(() => _screenshots = '$error'),
+    _subscription = _security.onSecurityEvent.listen(
+      _show,
+      onError: (Object error) => debugPrint('A check failed: $error'),
     );
   }
 
   @override
   void dispose() {
-    _screenshotEvents?.cancel();
+    _subscription.cancel();
     super.dispose();
   }
+
+  void _show(SecurityEvent event) => setState(() {
+    _events[event.name] = event;
+    if (event case ScreenshotTakenEvent(event: ScreenshotEvent.taken)) {
+      _screenshots++;
+    }
+  });
 
   Future<void> _setBlocking(bool enabled) async {
     final supported = await _security.setScreenshotBlocking(
@@ -68,15 +63,20 @@ class _SecurityPageState extends State<SecurityPage> {
     if (mounted) setState(() => _covering = enabled && supported);
   }
 
+  /// As an app would do before a sensitive action.
   Future<void> _check() async {
-    final status = await _security.checkVpn();
-    final threats = await _security.checkAllThreats();
-    if (!mounted) return;
-    setState(() {
-      _checked = status;
-      _threats = threats;
-    });
+    for (final MapEntry(key: threat, value: status)
+        in (await _security.checkAllThreats()).entries) {
+      if (mounted) _show(ThreatEvent(threat, status));
+    }
   }
+
+  String _details(SecurityEvent event) => switch (event) {
+    ThreatEvent(:final status) => status.details.join(', '),
+    VpnEvent(:final status) => status.interfaces.join(', '),
+    ScreenshotTakenEvent() => 'Taken: $_screenshots',
+    _ => '',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -84,52 +84,20 @@ class _SecurityPageState extends State<SecurityPage> {
       appBar: AppBar(title: const Text('Security checks')),
       body: ListView(
         children: [
-          StreamBuilder<VpnStatus>(
-            stream: _changes,
-            builder: (context, snapshot) =>
-                _StatusTile(title: 'VPN live', status: snapshot.data),
-          ),
-          _StatusTile(title: 'VPN last manual check', status: _checked),
-          StreamBuilder<PasscodeStatus>(
-            stream: _passcode,
-            builder: (context, snapshot) => ListTile(
-              title: Text('Passcode: ${snapshot.data?.name ?? 'not checked'}'),
-            ),
-          ),
-          StreamBuilder<DevModeStatus>(
-            stream: _devMode,
-            builder: (context, snapshot) => ListTile(
-              title: Text(
-                'Developer mode: ${snapshot.data?.name ?? 'not checked'}',
-              ),
-            ),
-          ),
-          ListTile(title: Text('Screenshots: $_screenshots')),
           SwitchListTile(
             title: const Text('Block screenshots'),
             value: _blocking,
             onChanged: _setBlocking,
-          ),
-          StreamBuilder<ScreenRecordingStatus>(
-            stream: _recording,
-            builder: (context, snapshot) => ListTile(
-              title: Text(
-                'Screen recording: '
-                '${snapshot.error ?? snapshot.data?.name ?? 'not checked'}',
-              ),
-            ),
           ),
           SwitchListTile(
             title: const Text('Black cover while recording (iOS)'),
             value: _covering,
             onChanged: _setCovering,
           ),
-          for (final MapEntry(key: threat, value: status) in _threats.entries)
+          for (final event in _events.values)
             ListTile(
-              title: Text('${threat.name}: ${status.state.name}'),
-              subtitle: status.details.isEmpty
-                  ? null
-                  : Text(status.details.join(', ')),
+              title: Text('${event.name}: ${event.state.name}'),
+              subtitle: _details(event).isEmpty ? null : Text(_details(event)),
             ),
         ],
       ),
@@ -137,22 +105,6 @@ class _SecurityPageState extends State<SecurityPage> {
         onPressed: _check,
         label: const Text('Check now'),
       ),
-    );
-  }
-}
-
-class _StatusTile extends StatelessWidget {
-  const _StatusTile({required this.title, required this.status});
-
-  final String title;
-  final VpnStatus? status;
-
-  @override
-  Widget build(BuildContext context) {
-    final interfaces = status?.interfaces ?? const [];
-    return ListTile(
-      title: Text('$title: ${status?.state.name ?? 'not checked'}'),
-      subtitle: interfaces.isEmpty ? null : Text(interfaces.join(', ')),
     );
   }
 }

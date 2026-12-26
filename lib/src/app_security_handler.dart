@@ -14,6 +14,7 @@ import 'screen_recording_status.dart';
 import 'screenshot_event.dart';
 import 'screenshot_monitor.dart';
 import 'security_config.dart';
+import 'security_event.dart';
 import 'security_threat.dart';
 import 'status_monitor.dart';
 import 'threat_checker.dart';
@@ -210,7 +211,44 @@ class AppSecurityHandler {
   /// This is a broadcast stream, so a listener that joins later only gets the
   /// next change.
   Stream<ThreatStatus> onThreat(SecurityThreat threat) =>
-      _threats.watch(threat);
+      _threats.monitor(threat).stream;
+
+  /// Emits the results of all the checks in one stream: every [SecurityThreat],
+  /// VPN, passcode, developer mode, screenshots, screen recording and, on
+  /// Android, calls.
+  ///
+  /// Every new listener gets the current results first, one by one as the checks
+  /// finish, and then each change. The checks run again each time the app
+  /// returns from the background, and not in between: call [checkThreat] before
+  /// a sensitive action. Call [configure] before you listen.
+  ///
+  /// While someone listens, Android 14 and later tell the user about each
+  /// screenshot that the app detected it.
+  ///
+  /// A check that fails emits an error, and the others go on. Pass `onError`, or
+  /// it is an uncaught error. Everything stops when the last listener cancels.
+  late final Stream<SecurityEvent> onSecurityEvent = Stream.multi((controller) {
+    final sources = <Stream<SecurityEvent>>[
+      for (final threat in SecurityThreat.values)
+        _threats
+            .monitor(threat)
+            .streamWithCurrent
+            .map((status) => ThreatEvent(threat, status)),
+      _vpnMonitor.streamWithCurrent.map(VpnEvent.new),
+      _passcodeMonitor.streamWithCurrent.map(PasscodeEvent.new),
+      _devModeMonitor.streamWithCurrent.map(DevModeEvent.new),
+      onScreenshot.map(ScreenshotTakenEvent.new),
+      onScreenRecording.map(ScreenRecordingEvent.new),
+      if (defaultTargetPlatform == TargetPlatform.android)
+        onOngoingCall.map(OngoingCallEvent.new),
+    ];
+    final subscriptions = [
+      for (final source in sources)
+        source.listen(controller.add, onError: controller.addError),
+    ];
+    controller.onCancel = () =>
+        Future.wait([for (final each in subscriptions) each.cancel()]);
+  }, isBroadcast: true);
 
   /// Accepts this device and this installation from now on.
   ///

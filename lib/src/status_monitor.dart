@@ -37,6 +37,18 @@ class StatusMonitor<T extends Object> {
 
   Stream<T> get stream => _controller.stream;
 
+  /// Like [stream], but a listener that joins later also gets the current
+  /// status, if it is known.
+  late final Stream<T> streamWithCurrent = Stream.multi((controller) {
+    final last = _last;
+    if (last != null) controller.add(last);
+    final subscription = stream.listen(
+      controller.add,
+      onError: controller.addError,
+    );
+    controller.onCancel = subscription.cancel;
+  }, isBroadcast: true);
+
   void _start() {
     _lifecycle = AppLifecycleListener(onResume: _recheck);
     final openNativeEvents = _openNativeEvents;

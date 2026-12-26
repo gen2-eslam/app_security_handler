@@ -54,8 +54,8 @@ class ThreatChecker {
         : native;
   }
 
-  Stream<ThreatStatus> watch(SecurityThreat threat) => _monitors
-      .putIfAbsent(
+  StatusMonitor<ThreatStatus> monitor(SecurityThreat threat) =>
+      _monitors.putIfAbsent(
         threat,
         () => StatusMonitor(
           check: () => check(threat, canReuse: true),
@@ -64,8 +64,7 @@ class ThreatChecker {
               ? (a, b) => a.state == b.state
               : null,
         ),
-      )
-      .stream;
+      );
 
   Future<Map<SecurityThreat, ThreatStatus>> checkAll() async {
     final results = await Future.wait(
