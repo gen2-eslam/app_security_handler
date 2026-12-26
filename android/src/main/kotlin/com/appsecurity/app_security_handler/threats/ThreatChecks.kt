@@ -14,6 +14,7 @@ import android.os.Process
 import android.provider.Settings
 import com.appsecurity.app_security_handler.detectors.DetectionResult
 import com.appsecurity.app_security_handler.detectors.ThreatDetector
+import java.io.File
 
 /** Every threat check, by the name Dart uses. Register new ones here. */
 internal class ThreatChecks(
@@ -50,6 +51,8 @@ internal class ThreatChecks(
             val packages = context.packageManager
             val name = context.packageName
             val keyStore = KeyStoreProbe()
+            val revokedKeys =
+                RevokedKeys(File(context.noBackupFilesDir, "app_security_handler_revoked_keys.json"))
             val isInstalled = { app: String ->
                 try {
                     packages.getPackageInfo(app, 0)
@@ -77,7 +80,7 @@ internal class ThreatChecks(
                     },
                     UnofficialStoreDetector { UnofficialStoreDetector.installerOf(packages, name) },
                     SecureHardwareDetector(keyStore::isHardwareBacked),
-                    BootloaderDetector(keyStore::attest),
+                    BootloaderDetector(keyStore::attest, revokedKeys::containsAny),
                     deviceBinding,
                     TimeSpoofingDetector(TimeSpoofingDetector::androidNetworkTime),
                     AdbDetector({ Settings.Global.getInt(context.contentResolver, it, 0) }),

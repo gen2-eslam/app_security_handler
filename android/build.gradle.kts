@@ -74,4 +74,6 @@ kotlin {
 dependencies {
     testImplementation("org.jetbrains.kotlin:kotlin-test")
     testImplementation("org.mockito:mockito-core:5.0.0")
+    // Android has it, but only as a stub in unit tests.
+    testImplementation("org.json:json:20240303")
 }

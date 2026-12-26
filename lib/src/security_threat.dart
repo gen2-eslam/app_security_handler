@@ -56,7 +56,11 @@ enum SecurityThreat {
   /// A tool such as Appium is installed, or a test drives the app. Android only.
   automation,
 
-  /// The bootloader is unlocked, or Android was changed. Android only.
+  /// The bootloader is unlocked, Android was changed, or the key that proves
+  /// otherwise is revoked. Android only.
+  ///
+  /// It downloads Google's list of revoked keys at most once a day, and is
+  /// unknown without it.
   bootloader,
 }
 

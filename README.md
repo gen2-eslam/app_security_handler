@@ -225,7 +225,7 @@ check could not run, so do not treat it as safe. `details` says why.
 | `unsecureWifi` | Android 12+ | `unknown` | |
 | `locationSpoofing` | Yes | `unknown` | The location permission, which the package never asks for |
 | `automation` | Yes | `unknown` | |
-| `bootloader` | Yes | `unknown` | Hardware key attestation |
+| `bootloader` | Yes | `unknown` | Hardware key attestation and the `INTERNET` permission |
 
 The certificate hash is the one that signs the app users get. With Play App
 Signing, copy it from the Play Console and convert it:
@@ -296,7 +296,7 @@ turn it off when the user leaves the screen.
 | Jailbreak | iOS | Known files, and writing outside the sandbox |
 | Hooks | Both | Loaded libraries and Frida's port, and on Android thread names and Xposed classes |
 | Debugger | Both | `TracerPid` and `Debug` on Android, `P_TRACED` on iOS |
-| Bootloader | Android | The root of trust in a hardware key attestation, checked up to Google's root |
+| Bootloader | Android | The root of trust in a hardware key attestation, checked up to Google's root and against its list of revoked keys |
 | App integrity | Both | The signing certificate on Android, the bundle ID and team ID on iOS |
 | Store | Both | The installer on Android, a provisioning profile on iOS |
 | Device binding | Both | A hashed Android ID, or a random ID in the iOS Keychain |
@@ -344,9 +344,16 @@ signals instead of blocking the user on it alone.
   proof, verify Play Integrity or App Attest on your server too.
 - Frida's port is only checked on Android if your app has the `INTERNET`
   permission. Another program could use the same port.
-- `bootloader` does not download Google's list of revoked keys, so a device that
-  fakes its attestation with a stolen key passes. Systems signed by others, such
-  as GrapheneOS, are reported as `selfSignedSystem`.
+- `bootloader` is `detected` with `revokedKey` when the device's attestation key is
+  on Google's list of revoked keys, which fakes often use. Makers can share a key
+  between many devices, so an honest device can have one too. A stolen key that
+  Google does not know yet passes. Systems signed by others, such as GrapheneOS,
+  are reported as `selfSignedSystem`.
+- For that list, `bootloader` downloads a public file from
+  `android.googleapis.com` at most once a day, and only if the rest of the check
+  is clean. Nothing about the user or device is in the request. It needs your app
+  to have the `INTERNET` permission. Without a list from the last seven days, the
+  result is `unknown` with `noRevocationList`.
 - `adb` and developer mode are `unknown` instead of off on Android 17, which can
   hide these settings from apps.
 - `unsecureWifi` is `unknown` while a VPN is running.

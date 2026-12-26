@@ -1,7 +1,14 @@
 package com.appsecurity.app_security_handler.threats
 
+import com.appsecurity.app_security_handler.detectors.DetectionResult
 import com.appsecurity.app_security_handler.detectors.DetectionState
 import com.appsecurity.app_security_handler.threats.KeyAttestation.RootOfTrust
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.`when`
+import java.math.BigInteger
+import java.security.MessageDigest
+import java.security.PublicKey
+import java.security.cert.X509Certificate
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -30,6 +37,7 @@ internal class KeyAttestationTest {
         level: Int = 1,
         locked: Boolean = true,
         state: Int = 0,
+        challenge: ByteArray = this.challenge,
     ): ByteArray {
         val rootOfTrust =
             der(
@@ -74,7 +82,8 @@ internal class KeyAttestationTest {
         extension: ByteArray,
         isFromGoogle: Boolean = true,
         asked: ByteArray = challenge,
-    ) = BootloaderDetector.evaluate(KeyAttestation.parse(extension), asked, isFromGoogle)
+        isRevoked: () -> Boolean? = { false },
+    ) = BootloaderDetector.evaluate(KeyAttestation.parse(extension), asked, isFromGoogle, isRevoked)
 
     @Test
     fun `only a locked, verified and proven device is clean`() {
@@ -82,6 +91,63 @@ internal class KeyAttestationTest {
         assertEquals(DetectionState.UNKNOWN, evaluate(extension(level = 0)).state)
         assertEquals(DetectionState.UNKNOWN, evaluate(extension(), isFromGoogle = false).state)
         assertEquals(DetectionState.UNKNOWN, evaluate(extension(), asked = ByteArray(32)).state)
+    }
+
+    @Test
+    fun `a clean answer needs a key that is not revoked`() {
+        assertEquals(listOf("revokedKey"), evaluate(extension(), isRevoked = { true }).details)
+        val unsure = evaluate(extension(), isRevoked = { null })
+        assertEquals(DetectionState.UNKNOWN, unsure.state)
+        assertEquals(listOf("noRevocationList"), unsure.details)
+    }
+
+    @Test
+    fun `asks for the list only when all else is good`() {
+        val fail = { error("asked") }
+        evaluate(extension(locked = false), isRevoked = fail)
+        evaluate(extension(level = 0), isRevoked = fail)
+        evaluate(extension(), isFromGoogle = false, isRevoked = fail)
+        evaluate(extension(), asked = ByteArray(32), isRevoked = fail)
+    }
+
+    private fun certificate(
+        serial: Long,
+        extension: ByteArray? = null,
+    ): X509Certificate {
+        val key = mock(PublicKey::class.java)
+        `when`(key.encoded).thenReturn(byteArrayOf(serial.toByte()))
+        return mock(X509Certificate::class.java).also {
+            `when`(it.publicKey).thenReturn(key)
+            `when`(it.serialNumber).thenReturn(BigInteger.valueOf(serial))
+            `when`(it.getExtensionValue(KeyAttestation.OID)).thenReturn(extension)
+        }
+    }
+
+    private fun check(
+        revoked: Long? = null,
+        middle: ByteArray? = null,
+    ): DetectionResult {
+        val root =
+            MessageDigest.getInstance("SHA-256").digest(byteArrayOf(3))
+                .joinToString("") { "%02x".format(it) }
+        return BootloaderDetector(
+            attest = {
+                listOf(certificate(1, extension(challenge = it)), certificate(2, middle), certificate(3))
+            },
+            isAnyRevoked = { serials -> serials.any { it.toLong() == revoked } },
+            trustedRoots = setOf(root),
+        ).check()
+    }
+
+    @Test
+    fun `checks every certificate in the chain`() {
+        assertEquals(DetectionState.INACTIVE, check().state)
+        for (serial in 1L..3L) assertEquals(listOf("revokedKey"), check(revoked = serial).details)
+    }
+
+    @Test
+    fun `does not trust a certificate signed by an attested key`() {
+        assertEquals(listOf("untrustedRoot"), check(middle = extension(locked = false)).details)
     }
 
     @Test
