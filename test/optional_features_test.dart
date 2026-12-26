@@ -52,9 +52,14 @@ void main() {
     test('the optional checks do not run until they are chosen', () async {
       final standard = await handler.checkAllThreats();
       const optional = {
+        SecurityThreat.deviceBinding,
+        SecurityThreat.deviceIdChanged,
+        SecurityThreat.obfuscationIssues,
         SecurityThreat.untrustedAccessibility,
         SecurityThreat.biometricsChanged,
         SecurityThreat.outdatedSystem,
+        SecurityThreat.insecureSettings,
+        SecurityThreat.trafficInterception,
       };
       expect(standard.keys.toSet().intersection(optional), isEmpty);
       expect({...standard.keys, ...optional}, SecurityThreat.values.toSet());
@@ -82,7 +87,27 @@ void main() {
   });
 
   group('recheckInterval', () {
-    testWidgets('never repeats by default', (tester) async {
+    testWidgets('repeats every 30 seconds by default', (tester) async {
+      Future<void> expectRepeats() async {
+        final before = checksOf('hooks');
+        final subscription = handler
+            .onThreat(SecurityThreat.hooks)
+            .listen((_) {});
+        await tester.pump(const Duration(seconds: 29));
+        expect(checksOf('hooks'), before + 1);
+        await tester.pump(const Duration(seconds: 1));
+        expect(checksOf('hooks'), before + 2);
+        unawaited(subscription.cancel());
+      }
+
+      // Also in an app that never calls configure.
+      await expectRepeats();
+      handler.configure(SecurityConfig());
+      await expectRepeats();
+    });
+
+    testWidgets('never repeats when it is null', (tester) async {
+      handler.configure(SecurityConfig(recheckInterval: null));
       final subscription = handler
           .onThreat(SecurityThreat.hooks)
           .listen((_) {});

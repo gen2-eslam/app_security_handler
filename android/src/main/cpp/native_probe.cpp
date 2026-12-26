@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/syscall.h>
+#include <sys/system_properties.h>
 #include <sys/uio.h>
 #include <unistd.h>
 
@@ -273,6 +274,16 @@ const Mapping* FindMapping(const std::vector<Mapping>& mappings, uint64_t addres
   return address < next->end ? &*next : nullptr;
 }
 
+// A library whose file was removed after loading. That also happens when Google Play
+// services updates a part that this app has open.
+bool IsRemovedLibrary(const Mapping& mapping) {
+  return !mapping.path.empty() && mapping.path[0] == '/' &&
+         mapping.path.rfind("/memfd:", 0) != 0 && mapping.path.rfind("/dev/", 0) != 0 &&
+         mapping.path.rfind("/data/adb/", 0) != 0 &&
+         mapping.path.rfind("/data/local/tmp/", 0) != 0 &&
+         mapping.path.find(" (deleted)") != std::string::npos;
+}
+
 struct Table {
   uint64_t start;
   size_t size;
@@ -309,8 +320,13 @@ bool FindChangedTables(std::vector<std::string>* names) {
                     memory)) {
       continue;
     }
+    // Such libraries can call themselves and each other. A hook in any other library
+    // that leads to one is still found.
+    const Mapping* home = FindMapping(mappings, table.start);
+    const bool is_removed = home != nullptr && IsRemovedLibrary(*home);
     if (std::any_of(values.begin(), values.end(), [&](uintptr_t value) {
-          return FindMapping(foreign, value) != nullptr;
+          const Mapping* target = FindMapping(foreign, value);
+          return target != nullptr && !(is_removed && IsRemovedLibrary(*target));
         })) {
       names->push_back(table.library);
     }
@@ -414,6 +430,19 @@ bool ReadFolder(const char* path, std::vector<std::string>* entries) {
   }
 }
 
+// False if there is no such property, or if apps may not read it.
+bool ReadProperty(const char* name, std::string* value) {
+  const prop_info* property = __system_property_find(name);
+  if (property == nullptr) return false;
+  __system_property_read_callback(
+      property,
+      [](void* result, const char*, const char* text, uint32_t) {
+        *static_cast<std::string*>(result) = text;
+      },
+      value);
+  return true;
+}
+
 std::string ToString(JNIEnv* env, jstring value) {
   const char* chars = env->GetStringUTFChars(value, nullptr);
   if (chars == nullptr) return {};
@@ -475,6 +504,13 @@ JNIEXPORT jbyteArray JNICALL PROBE(nativeFolder)(JNIEnv* env, jobject,
                                                  jstring path) {
   std::vector<std::string> entries;
   return ReadFolder(ToString(env, path).c_str(), &entries) ? ToLines(env, entries)
+                                                           : nullptr;
+}
+
+JNIEXPORT jbyteArray JNICALL PROBE(nativeProperty)(JNIEnv* env, jobject,
+                                                   jstring name) {
+  std::string value;
+  return ReadProperty(ToString(env, name).c_str(), &value) ? ToBytes(env, value)
                                                            : nullptr;
 }
 

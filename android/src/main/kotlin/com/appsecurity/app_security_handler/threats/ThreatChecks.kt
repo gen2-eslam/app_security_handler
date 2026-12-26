@@ -114,6 +114,16 @@ internal class ThreatChecks(
                     TimeSpoofingDetector(TimeSpoofingDetector::androidNetworkTime),
                     AdbDetector({ Settings.Global.getInt(context.contentResolver, it, 0) }),
                     ObfuscationDetector(),
+                    TrafficInterceptionDetector(
+                        {
+                            TrafficInterceptionDetector.proxyOf(
+                                context.getSystemService(Context.CONNECTIVITY_SERVICE)
+                                    as ConnectivityManager,
+                            )
+                        },
+                        TrafficInterceptionDetector::userAuthorities,
+                    ),
+                    InsecureSettingsDetector { InsecureSettingsDetector.read(context) },
                     MultiInstanceDetector(name, context.applicationInfo.dataDir) {
                         packages.getPackagesForUid(Process.myUid()).orEmpty().toList()
                     },

@@ -92,6 +92,14 @@ internal class ThreatDetectorsTest {
     }
 
     @Test
+    fun `root is found when the build tags were changed in Java only`() {
+        fun check(tags: String) =
+            root(FakeProbe(properties = mapOf("ro.build.tags" to tags)), tags = "release-keys")
+        assertEquals(detected("build:test-keys"), check("test-keys"))
+        assertEquals(clean, check("release-keys"))
+    }
+
+    @Test
     fun `root is found when SELinux is off`() {
         fun check(value: String) =
             root(FakeProbe(contents = mapOf("/sys/fs/selinux/enforce" to listOf(value))))
@@ -200,6 +208,43 @@ internal class ThreatDetectorsTest {
             detected("property:ro.boot.qemu"),
             EmulatorDetector(FakeProbe(properties = mapOf("ro.boot.qemu" to "1")), pixel).check(),
         )
+    }
+
+    @Test
+    fun `emulator is found when its names were changed in Java only`() {
+        val fake =
+            EmulatorDetector.BuildInfo(
+                "xxxxxx", "abcd/C1505:4.1.1/11.3.A.2.13:user/release-keys", "xxxxxx", "C1505",
+                "Sony",
+            )
+        val real =
+            mapOf(
+                "ro.hardware" to "ranchu",
+                "ro.build.fingerprint" to "google/sdk_gphone64/emu64a:16/x/1:user/release-keys",
+                "ro.product.name" to "sdk_gphone64_arm64",
+                "ro.product.model" to "Android SDK built for arm64",
+                "ro.product.manufacturer" to "Genymotion",
+            )
+        val names =
+            detected(
+                "hardware:ranchu", "product:sdk_gphone64_arm64",
+                "model:Android SDK built for arm64", "manufacturer",
+            )
+        assertEquals(names, EmulatorDetector(FakeProbe(properties = real), fake).check())
+        // The same name in both places is reported once.
+        assertEquals(
+            names,
+            EmulatorDetector(FakeProbe(properties = real), fake.copy(hardware = "ranchu")).check(),
+        )
+        val phone =
+            mapOf(
+                "ro.hardware" to "qcom",
+                "ro.build.fingerprint" to "samsung/a/a:16/x/1:user/release-keys",
+                "ro.product.name" to "a",
+                "ro.product.model" to "SM-S911B",
+                "ro.product.manufacturer" to "samsung",
+            )
+        assertEquals(clean, EmulatorDetector(FakeProbe(properties = phone), fake).check())
     }
 
     @Test
@@ -390,5 +435,18 @@ internal class ThreatDetectorsTest {
         val checks = ThreatChecks(listOf(broken))
         assertEquals(UNKNOWN, checks.check("broken", emptyMap<String, Any>()).state)
         assertEquals(UNKNOWN, checks.check("jailbreak", emptyMap<String, Any>()).state)
+    }
+
+    @Test
+    fun `an app with Friday in its name is not Frida`() {
+        val folder = "/data/data/com.friday.app"
+        fun maps(path: String) =
+            FakeProbe(contents = mapOf("/proc/self/maps" to listOf("7f0-7f1 r-xp 0 fe:00 1 $path")))
+        assertEquals(clean, HookDetector(maps("$folder/databases/a.db-shm")).check())
+        assertEquals(clean, HookDetector(FakeProbe(openFiles = listOf("$folder/a.db"))).check())
+        assertEquals(
+            detected("library:frida"),
+            HookDetector(maps("$folder/libfrida-gadget.so")).check(),
+        )
     }
 }

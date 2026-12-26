@@ -24,5 +24,10 @@
         <intent>
             <action android:name="android.accessibilityservice.AccessibilityService" />
         </intent>
+        <!-- scanForMalware compares the apps with an icon in the launcher. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 </manifest>

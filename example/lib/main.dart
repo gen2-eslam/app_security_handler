@@ -3,6 +3,16 @@ import 'dart:async';
 import 'package:app_security_handler/app_security_handler.dart';
 import 'package:flutter/material.dart';
 
+/// The certificates that can sign the Android app, as base64 SHA-256 with commas
+/// between them. Set them when you build, with `--dart-define=ANDROID_CERT_HASHES=`.
+const _certificateHashes = String.fromEnvironment('ANDROID_CERT_HASHES');
+
+/// The team in the Xcode project. Another team needs `--dart-define=IOS_TEAM_ID=`.
+const _teamId = String.fromEnvironment(
+  'IOS_TEAM_ID',
+  defaultValue: 'TXDCAN6SV4',
+);
+
 void main() => runApp(const MyApp());
 
 class MyApp extends StatelessWidget {
@@ -36,6 +46,15 @@ class _SecurityPageState extends State<SecurityPage> {
       SecurityConfig(
         threats: SecurityThreat.values.toSet(),
         recheckInterval: const Duration(seconds: 10),
+        // Without a hash, appIntegrity stays unknown on Android.
+        androidPackageName: _certificateHashes.isEmpty
+            ? null
+            : 'com.appsecurity.app_security_handler_example',
+        androidCertificateHashes: _certificateHashes.isEmpty
+            ? const []
+            : _certificateHashes.split(','),
+        iosBundleIds: const ['com.appsecurity.appSecurityHandlerExample'],
+        iosTeamId: _teamId,
         minimumAndroidSdk: 34,
         minimumIosVersion: '18.7',
       ),

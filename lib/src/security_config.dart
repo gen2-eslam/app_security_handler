@@ -18,8 +18,9 @@ class SecurityConfig {
     this.trustedTime,
     this.serverVerification,
     this.threats,
-    this.recheckInterval,
+    this.recheckInterval = const Duration(seconds: 30),
     this.trustedAccessibilityApps = const [],
+    this.acceptedSettings = const [],
     this.minimumAndroidSdk,
     this.minimumAndroidSecurityPatch,
     this.minimumIosVersion,
@@ -89,17 +90,21 @@ class SecurityConfig {
   final Set<SecurityThreat>? threats;
 
   /// How often to check again while the app is open and someone listens. By
-  /// default never: the checks run again only when the app returns from the
-  /// background.
+  /// default every 30 seconds. With null, the checks run again only when the app
+  /// returns from the background.
   ///
   /// It is only for the checks whose answer can change while the app is open:
-  /// root, hooks, debugger, ADB, Wi-Fi, location, automation and accessibility
-  /// services. A check that your server decides is not repeated. A short
+  /// root, hooks, debugger, ADB, Wi-Fi, location, automation, traffic
+  /// interception and accessibility services. A check that your server decides is not repeated. A short
   /// interval uses more battery.
   final Duration? recheckInterval;
 
   /// The package names of accessibility apps to accept from any source.
   final List<String> trustedAccessibilityApps;
+
+  /// The findings of [SecurityThreat.insecureSettings] to leave out, exactly as
+  /// they are in its `details`, such as `backup` or `http:cdn.example.com`.
+  final List<String> acceptedSettings;
 
   /// The lowest Android API level for [SecurityThreat.outdatedSystem], such as
   /// 29 for Android 10.
@@ -121,6 +126,7 @@ class SecurityConfig {
     'iosBundleIds': iosBundleIds,
     'iosTeamId': iosTeamId,
     'trustedAccessibilityApps': trustedAccessibilityApps,
+    'acceptedSettings': acceptedSettings,
     'minimumAndroidSdk': minimumAndroidSdk,
     'minimumAndroidSecurityPatch': switch (minimumAndroidSecurityPatch) {
       final date? =>

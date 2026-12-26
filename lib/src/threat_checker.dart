@@ -22,6 +22,7 @@ class ThreatChecker {
     SecurityThreat.locationSpoofing,
     SecurityThreat.automation,
     SecurityThreat.untrustedAccessibility,
+    SecurityThreat.trafficInterception,
   };
 
   final SecurityPlatform _platform;

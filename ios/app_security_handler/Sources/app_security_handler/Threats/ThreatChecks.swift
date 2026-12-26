@@ -34,7 +34,7 @@ final class ThreatChecks {
         AppIntegrityDetector(), UnofficialStoreDetector(), SecureHardwareDetector(),
         DeviceBindingDetector(storage: storage), DeviceIdDetector(storage: storage),
         BiometricsDetector(storage: storage), LocationSpoofingDetector(),
-        OutdatedSystemDetector(),
+        OutdatedSystemDetector(), InsecureSettingsDetector(), TrafficInterceptionDetector(),
       ]
     self.detectors = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
     self.storage = storage

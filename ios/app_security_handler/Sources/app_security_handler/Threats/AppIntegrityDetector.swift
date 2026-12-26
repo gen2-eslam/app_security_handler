@@ -24,18 +24,19 @@ final class AppIntegrityDetector: ConfigurableThreatDetector {
     let expectedTeam = config["iosTeamId"] as? String
     if bundleIds.isEmpty && expectedTeam == nil { return .unknown("notConfigured") }
 
-    let team = expectedTeam == nil ? nil : readTeamId()
+    let signers = expectedTeam == nil ? nil : readSignature()
+    // The Keychain is the second choice: its groups of some old apps start with a
+    // prefix that is not the team ID.
+    let team = expectedTeam == nil || signers != nil ? nil : readTeamId()
     var findings: [String] = []
     if !bundleIds.isEmpty, !bundleIds.contains(bundleId ?? "") {
       findings.append("bundle:\(bundleId ?? "none")")
     }
     if let team, team != expectedTeam { findings.append("team:\(team)") }
-    if let expectedTeam {
-      for signer in (readSignature() ?? []).sorted() where signer != expectedTeam {
-        findings.append("signature:\(signer.isEmpty ? "none" : signer)")
-      }
+    for signer in (signers ?? []).sorted() where signer != expectedTeam {
+      findings.append("signature:\(signer.isEmpty ? "none" : signer)")
     }
-    if findings.isEmpty && expectedTeam != nil && team == nil { return .unknown() }
+    if findings.isEmpty && expectedTeam != nil && team == nil && signers == nil { return .unknown() }
     return DetectionResult(findings: findings)
   }
 

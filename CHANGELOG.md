@@ -1,3 +1,30 @@
+## 1.1.0
+
+* Add the optional check `trafficInterception`: a proxy and, on Android, certificate
+  authorities that were added to the device.
+* Document what your app has to do itself, by the OWASP Mobile Top 10, with packages that
+  can help.
+* Add the optional check `insecureSettings`: backup, plain http, exported components and
+  file sharing in the settings of your own app. `SecurityConfig.acceptedSettings` leaves
+  out what you need.
+* `deviceBinding`, `deviceIdChanged` and `obfuscationIssues` no longer run by default,
+  because honest users and builds cause them. Add them to `SecurityConfig.threats` to
+  keep them.
+* `SecurityConfig.recheckInterval` is 30 seconds by default instead of never. Set it to
+  null for the old behavior.
+* Fix false `hooks` reports for apps with "friday" in their name, and on Android after
+  a library that the app has open was updated.
+* Fix false `root` and `hooks` reports for iOS apps on a Mac.
+* Android: `hooks` also finds a replaced `SystemProperties.get`, and names each replaced
+  method once.
+* Android: `root` and `emulator` read the system properties in C++, and also find a
+  device whose names were changed in Java only. `hooks` watches the methods that `vpn`,
+  `adb` and `secureHardwareMissing` rely on.
+* Fix false `appIntegrity` reports for iOS apps with an App ID prefix that is not their
+  team ID.
+* Android: `scanForMalware` sees every app with an icon in the launcher. The package's
+  manifest adds a `<queries>` entry for them, also if you do not use the scan.
+
 ## 1.0.0
 
 * Require Android 11 (API level 30) and iOS 18 or later.

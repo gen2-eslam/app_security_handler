@@ -228,6 +228,10 @@ final class ThreatDetectorTests: XCTestCase {
       ["hidden:/var/jb", "file:/bin/bash"])
     XCTAssertEqual(check(probe(writable: true)).details, ["sandbox"])
     XCTAssertEqual(JailbreakDetector(onSimulator: true).check().state, .unknown)
+    // Every Mac has this file.
+    XCTAssertEqual(
+      JailbreakDetector(probe: probe(files: ["/bin/bash"]), onSimulator: false, onMac: true)
+        .check(), DetectionResult(state: .unknown, details: ["mac"]))
   }
 
   func testDirectCallsAgreeWithTheSystemLibrary() {
@@ -244,6 +248,12 @@ final class ThreatDetectorTests: XCTestCase {
     XCTAssertEqual(
       HookDetector(probe: probe(libraries: ["/tmp/FridaGadget.dylib"])).check().details,
       ["library:frida"])
+    let folder = "/var/containers/Bundle/Application/1A2B/Friday.app"
+    XCTAssertEqual(
+      HookDetector(probe: probe(libraries: ["\(folder)/Friday"])).check().state, .inactive)
+    XCTAssertEqual(
+      HookDetector(probe: probe(libraries: ["\(folder)/Frameworks/FridaGadget.dylib"])).check()
+        .details, ["library:frida"])
     XCTAssertEqual(HookDetector(probe: probe(port: 27042)).check().details, ["port:27042"])
     XCTAssertEqual(
       HookDetector(probe: probe(threads: ["gum-js-loop"])).check().details,
@@ -294,6 +304,10 @@ final class ThreatDetectorTests: XCTestCase {
     XCTAssertEqual(check(expected, team: "ZZZZZZZZZZ").details, ["team:ZZZZZZZZZZ"])
     XCTAssertEqual(check(expected, team: nil).state, .unknown)
     XCTAssertEqual(check(expected, signature: ["A1B2C3D4E5"]).state, .inactive)
+    // An old app, with another prefix in the Keychain.
+    XCTAssertEqual(
+      check(expected, team: "ZZZZZZZZZZ", signature: ["A1B2C3D4E5"]).state, .inactive)
+    XCTAssertEqual(check(expected, team: nil, signature: ["A1B2C3D4E5"]).state, .inactive)
     XCTAssertEqual(
       check(expected, signature: ["", "A1B2C3D4E5", "ZZZZZZZZZZ"]).details,
       ["signature:none", "signature:ZZZZZZZZZZ"])
@@ -407,6 +421,52 @@ final class OptionalFeatureTests: XCTestCase {
     for minimum in ["17.4.2", "17.10", "18"] {
       XCTAssertEqual(check(minimum).details, ["ios:17.4.1"], minimum)
     }
+  }
+
+  func testInsecureSettings() {
+    func check(_ transport: [String: Any], accepted: [String] = []) -> [String] {
+      InsecureSettingsDetector(info: ["NSAppTransportSecurity": transport])
+        .check(config: ["acceptedSettings": accepted]).details
+    }
+    XCTAssertEqual(InsecureSettingsDetector(info: [:]).check().state, .inactive)
+    XCTAssertEqual(
+      InsecureSettingsDetector(info: ["UIFileSharingEnabled": true]).check().details,
+      ["fileSharing"])
+    XCTAssertEqual(check(["NSAllowsArbitraryLoads": true]), ["http"])
+    XCTAssertEqual(check(["NSAllowsArbitraryLoads": true], accepted: ["http"]), [])
+    XCTAssertEqual(
+      check(["NSAllowsArbitraryLoads": true, "NSAllowsLocalNetworking": true]), [])
+    XCTAssertEqual(
+      check(["NSAllowsArbitraryLoads": true, "NSAllowsArbitraryLoadsInWebContent": true]),
+      ["http:web"])
+    let domains: [String: Any] = [
+      "b.com": ["NSExceptionAllowsInsecureHTTPLoads": true],
+      "a.com": ["NSExceptionAllowsInsecureHTTPLoads": true],
+      "safe.com": ["NSIncludesSubdomains": true],
+    ]
+    XCTAssertEqual(
+      check(["NSExceptionDomains": domains], accepted: ["http:a.com"]), ["http:b.com"])
+    // The example app has safe settings.
+    XCTAssertEqual(InsecureSettingsDetector().check().state, .inactive)
+  }
+
+  func testTrafficInterception() {
+    func check(_ settings: [String: Any]?) -> DetectionResult {
+      TrafficInterceptionDetector(readSettings: { settings }).check()
+    }
+    XCTAssertEqual(check(nil).state, .unknown)
+    XCTAssertEqual(check([:]).state, .inactive)
+    // Settings that are off can stay in the list.
+    XCTAssertEqual(
+      check(["HTTPEnable": 0, "HTTPProxy": "10.0.0.2", "HTTPPort": 8888]).state, .inactive)
+    let http: [String: Any] = ["HTTPEnable": 1, "HTTPProxy": "10.0.0.2", "HTTPPort": 8888]
+    XCTAssertEqual(check(http).details, ["proxy:10.0.0.2:8888"])
+    let https: [String: Any] = ["HTTPSEnable": 1, "HTTPSProxy": "10.0.0.2", "HTTPSPort": 8888]
+    XCTAssertEqual(check(http.merging(https) { $1 }).details, ["proxy:10.0.0.2:8888"])
+    XCTAssertEqual(check(https).details, ["proxy:10.0.0.2:8888"])
+    XCTAssertEqual(check(["ProxyAutoConfigEnable": 1]).details, ["proxy:automatic"])
+    // The Simulator uses the proxy of the Mac, so only the reading is tested.
+    XCTAssertNotEqual(TrafficInterceptionDetector().check().state, .unknown)
   }
 
   func testBiometricsStayChangedUntilTheDeviceIsTrusted() {
@@ -752,6 +812,9 @@ final class FunctionScannerTests: XCTestCase {
     ] {
       XCTAssertFalse(FunctionScanner.isFromJailbreak(path), path)
     }
+    let app = "/private/var/folders/a/b/X/1A2B/d/Wrapper/Runner.app/Runner"
+    XCTAssertFalse(FunctionScanner.isFromJailbreak(app, onMac: true))
+    XCTAssertTrue(FunctionScanner.isFromJailbreak(app, onMac: false))
   }
 }
 

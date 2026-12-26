@@ -1,3 +1,5 @@
+import Foundation
+
 /// Looks for hooking frameworks inside this process, such as Frida and Substrate.
 ///
 /// Most checks look for known names, which a changed version can avoid. The code
@@ -20,7 +22,10 @@ final class HookDetector: ThreatDetector {
   }
 
   func check() -> DetectionResult {
-    let loaded = probe.loadedLibraries().map { $0.lowercased() }
+    // An honest app can have "friday" in its name, and "frida" is a part of it.
+    let loaded = probe.loadedLibraries().map {
+      $0.lowercased().replacingOccurrences(of: "friday", with: "")
+    }
     var findings = Self.libraries.filter { name in loaded.contains { $0.contains(name) } }
       .map { "library:\($0)" }
     let threads = probe.threadNames()

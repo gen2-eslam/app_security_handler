@@ -86,3 +86,6 @@ struct ProcessProbe {
 #else
   let isSimulator = false
 #endif
+
+/// Macs with an Apple chip can run iOS apps. They have files that no iPhone has.
+let isMac = ProcessInfo.processInfo.isiOSAppOnMac

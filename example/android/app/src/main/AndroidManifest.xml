@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- For the list of revoked keys that the bootloader check downloads. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="app_security_handler_example"
         android:name="${applicationName}"

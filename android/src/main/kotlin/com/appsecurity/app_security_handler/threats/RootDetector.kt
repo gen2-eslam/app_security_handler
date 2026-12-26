@@ -23,7 +23,12 @@ internal class RootDetector(
                     add("file:$it")
                 }
                 ROOT_APPS.filter(isInstalled).forEach { add("app:$it") }
-                if (buildTags?.contains("test-keys") == true) add("build:test-keys")
+                // A tool in the app can change the value that Java has.
+                if (listOf(buildTags.orEmpty(), probe.property("ro.build.tags"))
+                        .any { "test-keys" in it }
+                ) {
+                    add("build:test-keys")
+                }
                 if (probe.property("ro.debuggable") == "1") add("property:ro.debuggable")
                 if (probe.property("ro.secure") == "0") add("property:ro.secure")
                 if (probe.lines("/proc/self/mounts").orEmpty().any(::isRootMount)) add("mount")

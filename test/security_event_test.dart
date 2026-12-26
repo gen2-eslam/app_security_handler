@@ -97,8 +97,6 @@ void main() {
       for (final threat in SecurityThreat.standard)
         threat.name: ThreatState.notDetected,
       'root': ThreatState.detected,
-      // Tests are not obfuscated.
-      'obfuscationIssues': ThreatState.detected,
       'vpn': ThreatState.notDetected,
       'passcodeNotSet': ThreatState.detected,
       'devMode': ThreatState.unknown,

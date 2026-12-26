@@ -16,15 +16,20 @@ final class JailbreakDetector: ThreatDetector {
 
   private let probe: ProcessProbe
   private let onSimulator: Bool
+  private let onMac: Bool
 
-  init(probe: ProcessProbe = ProcessProbe(), onSimulator: Bool = isSimulator) {
+  init(
+    probe: ProcessProbe = ProcessProbe(), onSimulator: Bool = isSimulator, onMac: Bool = isMac
+  ) {
     self.probe = probe
     self.onSimulator = onSimulator
+    self.onMac = onMac
   }
 
   func check() -> DetectionResult {
     // The Simulator shows the files of the Mac.
     if onSimulator { return .unknown("simulator") }
+    if onMac { return .unknown("mac") }
     var findings = Self.files.filter(probe.exists).map {
       (probe.existsInLibrary($0) ? "file:" : "hidden:") + $0
     }

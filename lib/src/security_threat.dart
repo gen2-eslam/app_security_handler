@@ -28,9 +28,11 @@ enum SecurityThreat {
   secureHardwareMissing,
 
   /// The app's data came from another device, for example from a backup.
+  /// A new phone causes that too. Not in [standard].
   deviceBinding,
 
-  /// The app was removed and installed again. iOS only.
+  /// The app was removed and installed again, which honest users do too. iOS only.
+  /// Not in [standard].
   deviceIdChanged,
 
   /// The device's clock is more than five minutes wrong. On iOS, and on Android
@@ -42,6 +44,7 @@ enum SecurityThreat {
 
   /// The app was built without obfuscation: the Dart code on both platforms, and
   /// the Java and Kotlin code on Android. Debug builds are always reported.
+  /// It is about your build and not about the user. Not in [standard].
   obfuscationIssues,
 
   /// The app runs inside a cloning app such as Parallel Space. Android only.
@@ -77,7 +80,19 @@ enum SecurityThreat {
 
   /// The system or its security update is older than the minimum given to
   /// `configure`, and unknown without one. Not in [standard].
-  outdatedSystem;
+  outdatedSystem,
+
+  /// The app's own settings make it easier to attack: Android may back up its data,
+  /// plain http is allowed, other apps can open its parts, or iOS shares its files.
+  /// It is about your build and not about the user, so look at it while you develop.
+  /// Accept a setting that you need with `acceptedSettings`. Not in [standard].
+  insecureSettings,
+
+  /// Someone may be able to read the device's traffic: it uses a proxy or, on
+  /// Android, trusts a certificate authority that was added to it. Companies and
+  /// schools do that too, so use `pinnedHttpClient` to stop it. iOS does not tell
+  /// apps about added certificates. Not in [standard].
+  trafficInterception;
 
   /// The checks that run when `SecurityConfig.threats` is not set.
   static const Set<SecurityThreat> standard = {
@@ -88,11 +103,8 @@ enum SecurityThreat {
     appIntegrity,
     unofficialStore,
     secureHardwareMissing,
-    deviceBinding,
-    deviceIdChanged,
     timeSpoofing,
     adb,
-    obfuscationIssues,
     multiInstance,
     unsecureWifi,
     locationSpoofing,

@@ -60,6 +60,43 @@ internal class OptionalDetectorsTest {
         assertEquals(resultOf(listOf("sdk:30")), check(sdk = 31, patch = "2025-01-01", current = ""))
     }
 
+    @Test
+    fun `insecure settings are reported unless they are accepted`() {
+        fun check(
+            settings: AppSettings,
+            vararg accepted: String,
+        ) = InsecureSettingsDetector { settings }
+            .check(mapOf("acceptedSettings" to accepted.toList()))
+
+        val safe = AppSettings(allowsBackup = false, allowsHttp = false, openComponents = emptyList())
+        assertEquals(resultOf(emptyList()), check(safe))
+        val open = AppSettings(allowsBackup = true, allowsHttp = true, listOf("b.B", "a.A", "b.B"))
+        assertEquals(
+            resultOf(listOf("backup", "http", "exported:a.A", "exported:b.B")),
+            check(open),
+        )
+        assertEquals(resultOf(listOf("http", "exported:b.B")), check(open, "backup", "exported:a.A"))
+        assertEquals(
+            resultOf(emptyList()),
+            check(open, "backup", "http", "exported:a.A", "exported:b.B"),
+        )
+    }
+
+    @Test
+    fun `a proxy and added authorities are reported`() {
+        fun check(
+            proxy: String?,
+            vararg authorities: String,
+        ) = TrafficInterceptionDetector({ proxy }, { authorities.toList() }).check()
+
+        assertEquals(resultOf(emptyList()), check(null))
+        assertEquals(resultOf(listOf("proxy:10.0.0.2:8888")), check("10.0.0.2:8888"))
+        assertEquals(
+            resultOf(listOf("proxy:automatic", "certificate:CN=A", "certificate:CN=B")),
+            check("automatic", "CN=B", "CN=A", "CN=B"),
+        )
+    }
+
     private class FakeKey : BiometricKey {
         var current = BiometricKey.State.MISSING
         var hasBiometrics = true

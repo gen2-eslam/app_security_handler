@@ -27,6 +27,8 @@ internal class NativeProbe private constructor() : DeviceProbe() {
 
     override fun openFiles(): List<String> = nativeFolder("/proc/self/fd")?.toLines().orEmpty()
 
+    override fun property(name: String): String = nativeProperty(name)?.decodeToString().orEmpty()
+
     override fun modifiedCode(): List<String>? = nativeModifiedCode()?.toLines()
 
     override fun changedFunctions(): List<String> {
@@ -35,7 +37,7 @@ internal class NativeProbe private constructor() : DeviceProbe() {
         return nativeChangedTables()?.toLines().orEmpty().map { "table:$it" } +
             nativeChangedMethods(methods.toTypedArray(), samples).map { index ->
                 methods[index].let { "method:${it.declaringClass.simpleName}.${it.name}" }
-            }
+            }.distinct() // Methods with the same name.
     }
 
     private fun ByteArray.toLines() = decodeToString().lines().dropLastWhile(String::isEmpty)
@@ -54,6 +56,9 @@ internal class NativeProbe private constructor() : DeviceProbe() {
 
     /** The entries of a folder. A link is replaced by its target. */
     private external fun nativeFolder(path: String): ByteArray?
+
+    /** Null if there is no such property, or if apps may not read it. */
+    private external fun nativeProperty(name: String): ByteArray?
 
     private external fun nativeModifiedCode(): ByteArray?
 
@@ -75,11 +80,17 @@ internal class NativeProbe private constructor() : DeviceProbe() {
                 "android.hardware.biometrics.BiometricPrompt" to "authenticate",
                 "android.location.Location" to "isFromMockProvider",
                 "android.location.Location" to "isMock",
+                "android.net.NetworkCapabilities" to "hasTransport",
                 "android.os.Debug" to "isDebuggerConnected",
+                "android.os.SystemProperties" to "get",
+                "android.provider.Settings\$Global" to "getInt",
                 "android.provider.Settings\$Global" to "getString",
                 "android.provider.Settings\$Secure" to "getString",
+                "android.security.keystore.KeyInfo" to "getSecurityLevel",
+                "android.security.keystore.KeyInfo" to "isInsideSecureHardware",
                 "android.view.Window" to "setFlags",
                 "java.io.File" to "exists",
+                "java.lang.ProcessBuilder" to "start",
                 "java.lang.Runtime" to "exec",
                 "java.security.KeyStore" to "getCertificateChain",
                 "java.security.MessageDigest" to "digest",

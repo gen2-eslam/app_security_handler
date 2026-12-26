@@ -4,6 +4,12 @@ Runtime security checks for Flutter apps. It detects a running VPN and
 a missing screen lock on Android and iOS, and developer mode on Android. It reports screenshots, and it can pin your server's
 certificate key. Every feature is optional: nothing runs until you use it.
 
+> [!WARNING]
+> This package does not make an app secure on its own. It checks the device and the app
+> while it runs, and protects the screen and the connection. How your app signs users in,
+> stores data, checks input and encrypts is **your app's responsibility**. See
+> [what your app has to do](#what-your-app-has-to-do).
+
 ## Requirements
 
 - Android 11 (API level 30) or later
@@ -167,7 +173,7 @@ listener.
 
 ### Threats
 
-Twenty more checks share three methods. Three of them are [optional](#optional-checks):
+Twenty-two more checks share three methods. Eight of them are [optional](#optional-checks):
 
 ```dart
 security.configure(SecurityConfig(
@@ -193,7 +199,9 @@ security.onThreat(SecurityThreat.hooks).listen((status) {});
 
 `onThreat`, `onVpnChanged`, `onPasscode` and `onDevMode` check again each time the
 app returns from the background, as long as someone listens. You do not need your
-own `AppLifecycleListener`. To follow everything at once, see
+own `AppLifecycleListener`. While the app is open, the threats that can change then are
+also checked every 30 seconds, see [optional checks](#optional-checks). To follow
+everything at once, see
 [all checks in one stream](#all-checks-in-one-stream).
 
 Only changes are reported. `locationSpoofing` reads the last known location, so it
@@ -212,10 +220,10 @@ check could not run, so do not treat it as safe. `details` says why.
 | `appIntegrity` | Yes | Yes | `configure` |
 | `unofficialStore` | Yes | Yes | `androidStores` for stores besides Google Play |
 | `secureHardwareMissing` | Yes | Yes | |
-| `deviceBinding` | Yes | Yes | |
-| `deviceIdChanged` | `unknown` | Yes | |
+| `deviceBinding` | Yes | Yes | `threats` |
+| `deviceIdChanged` | `unknown` | Yes | `threats` |
 | `timeSpoofing` | Android 13+, or `trustedTime` | `trustedTime` | |
-| `obfuscationIssues` | Dart and R8 | Dart | |
+| `obfuscationIssues` | Dart and R8 | Dart | `threats` |
 | `adb` | Yes | `unknown` | |
 | `multiInstance` | Yes | `unknown` | |
 | `unsecureWifi` | Android 12+ | `unknown` | |
@@ -225,6 +233,11 @@ check could not run, so do not treat it as safe. `details` says why.
 | `untrustedAccessibility` | Yes | `unknown` | `threats` |
 | `biometricsChanged` | Yes | Yes | `threats`, and an enrolled fingerprint or face |
 | `outdatedSystem` | Yes | Yes | `threats` and a minimum |
+| `insecureSettings` | Yes | Yes | `threats` |
+| `trafficInterception` | Proxy and added certificates | Proxy | `threats` |
+
+Checks that need `threats` are not in `checkAllThreats` and `onSecurityEvent` until you
+[choose them](#optional-checks).
 
 The certificate hash is the one that signs the app users get. With Play App
 Signing, copy it from the Play Console and convert it:
@@ -235,7 +248,7 @@ echo "<SHA-256 fingerprint AA:BB:...>" | xxd -r -p | base64
 
 `deviceBinding` and `deviceIdChanged` compare with the first check, and stay
 `detected` until you call `trustCurrentDevice()`. Do so after the user has signed
-in again.
+in again. Honest users cause them too, with a new phone or a reinstall.
 
 ### Optional checks
 
@@ -249,6 +262,11 @@ security.configure(SecurityConfig(
     SecurityThreat.untrustedAccessibility,
     SecurityThreat.biometricsChanged,
     SecurityThreat.outdatedSystem,
+    SecurityThreat.deviceBinding,
+    SecurityThreat.deviceIdChanged,
+    SecurityThreat.obfuscationIssues,
+    SecurityThreat.insecureSettings,
+    SecurityThreat.trafficInterception,
   }..remove(SecurityThreat.emulator),
 
   // For outdatedSystem. Set only what you need.
@@ -259,20 +277,44 @@ security.configure(SecurityConfig(
   // For untrustedAccessibility: apps to accept from any source.
   trustedAccessibilityApps: ['com.example.reader'],
 
-  // Check again while the app is open. Off by default.
-  recheckInterval: const Duration(seconds: 30),
+  // Check again while the app is open. Every 30 seconds by default, null for never.
+  recheckInterval: const Duration(seconds: 10),
 ));
 ```
 
 `checkThreat` and `onThreat` run any check you ask for, also one that is not in
 `threats`.
 
-`recheckInterval` repeats only root, hooks, debugger, ADB, Wi-Fi, location, automation
-and accessibility services, only while someone listens and the app is open. The hook
-check reads the app's code in memory, so do not repeat it every second or two.
+`recheckInterval` repeats only root, hooks, debugger, ADB, Wi-Fi, location, automation,
+traffic interception and accessibility services, only while someone listens and the app
+is open. The hook check reads the app's code in memory, so do not repeat it every second
+or two.
 
 `biometricsChanged` stays `detected` until you call `trustCurrentDevice()`. Ask the user
 to sign in again first.
+
+#### Settings of your app
+
+`insecureSettings` looks at the settings of your finished app, with what other packages
+added to them. It is about your build and not about the user, so use it while you
+develop or in a test, and do not lock the app because of it:
+
+```dart
+final settings = await security.checkThreat(SecurityThreat.insecureSettings);
+assert(settings.state != ThreatState.detected, '${settings.details}');
+```
+
+| `details` | Platform | Meaning | Fix |
+|---|---|---|---|
+| `backup` | Android | The app's data can be in a backup | `android:allowBackup="false"` |
+| `http` | Both | Plain http is allowed everywhere | Remove `usesCleartextTraffic` or `cleartextTrafficPermitted`, or `NSAllowsArbitraryLoads` on iOS |
+| `http:web`, `http:media`, `http:<domain>` | iOS | Plain http is allowed in web views, for media or for a domain | Remove the exception |
+| `exported:<class>` | Android | Every other app can open this part of yours | `android:exported="false"`, or a permission |
+| `fileSharing` | iOS | A computer can read the app's Documents folder | Remove `UIFileSharingEnabled` |
+
+If you need a setting, copy its text to `acceptedSettings` in `SecurityConfig`, for example
+`acceptedSettings: ['backup']` if you exclude your secrets from the backup with
+`dataExtractionRules`.
 
 ### All checks in one stream
 
@@ -347,9 +389,11 @@ for (final app in scan.apps) {
 ```
 
 The package has no list of malware: you supply the rules. Android 11 and later
-hide most apps from yours. List the ones you look for under `<queries>` in your
-manifest, or add `QUERY_ALL_PACKAGES`, which Google Play only accepts for some
-kinds of app. `scan.sawAllApps` tells you whether anything was hidden.
+hide apps from yours. The package's manifest makes the ones with an icon in the
+launcher visible. Malware can hide its icon: list the package names you look for
+under `<queries>` in your manifest, or add `QUERY_ALL_PACKAGES`, which Google Play
+only accepts for some kinds of app. `scan.sawAllApps` is false without that
+permission, because apps may be hidden.
 
 ### Lock the app (optional)
 
@@ -433,6 +477,64 @@ turn it off when the user leaves the screen.
 screen filter app can then make your app stop answering, so use it only on sensitive
 screens.
 
+## What your app has to do
+
+This table compares the package with the
+[OWASP Mobile Top 10 (2024)](https://owasp.org/www-project-mobile-top-10/):
+
+| Risk | This package | Your app |
+|---|---|---|
+| M1 Credentials | – | **All of it** |
+| M2 Supply chain | Finds a changed signature and an unofficial store | **Check the packages you use** |
+| M3 Sign-in and permissions | Finds a missing screen lock and changed biometrics | **Sign-in, and permissions on the server** |
+| M4 Input and output | – | **All of it** |
+| M5 Communication | Pinning for Dart requests, unsafe Wi-Fi, a proxy and added certificates | **WebViews and native SDKs** |
+| M6 Privacy | Hides the screen and copied secrets | **What you collect, log and share** |
+| M7 Binary protection | Root, hooks, debugger, emulator and signature | Build with `--obfuscate`, and let your server decide |
+| M8 Configuration | `insecureSettings`, `debugger` and `adb` | **Fix what they find** |
+| M9 Data storage | Finds missing secure hardware | **Encrypt what you store** |
+| M10 Cryptography | – | **All of it** |
+
+> [!WARNING]
+> The device has a part too. The package can tell you that the system is old, that there is
+> no screen lock or that the device is rooted, but it cannot fix that. Only the user, or
+> the maker of the device, can.
+
+### Packages that can help
+
+These are suggestions and not part of this package. We do not test or maintain them, so
+check their license, their latest version and their open issues before you use one.
+
+| For | Flutter | Android | iOS |
+|---|---|---|---|
+| M1, M3: sign-in without keeping a password | [flutter_appauth](https://pub.dev/packages/flutter_appauth), [passkeys](https://pub.dev/packages/passkeys) | [AppAuth](https://github.com/openid/AppAuth-Android), Credential Manager | [AppAuth](https://github.com/openid/AppAuth-iOS), AuthenticationServices |
+| M3: ask for a fingerprint or face | [local_auth](https://pub.dev/packages/local_auth) | `BiometricPrompt` | `LocalAuthentication` |
+| M2: known holes in your packages | [`dart pub outdated`](https://dart.dev/tools/pub/cmd/pub-outdated), [OSV-Scanner](https://google.github.io/osv-scanner/) | OSV-Scanner | OSV-Scanner |
+| M4: check forms | [formz](https://pub.dev/packages/formz) | – | – |
+| M4: database queries without injection | [drift](https://pub.dev/packages/drift) | Room | GRDB |
+| M5: pin WebViews and native SDKs | – | [Network Security Config](https://developer.android.com/privacy-and-security/security-config) | [`NSPinnedDomains`](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nspinneddomains) |
+| M6: ask for permissions | [permission_handler](https://pub.dev/packages/permission_handler), [app_tracking_transparency](https://pub.dev/packages/app_tracking_transparency) | Activity Result API | [Privacy manifest](https://developer.apple.com/documentation/bundleresources/privacy-manifest-files) |
+| M9: tokens and other small secrets | [flutter_secure_storage](https://pub.dev/packages/flutter_secure_storage) | [Android Keystore](https://developer.android.com/privacy-and-security/keystore) | [Keychain](https://developer.apple.com/documentation/security/keychain-services), [Valet](https://github.com/square/Valet) |
+| M9: an encrypted database | [sqlite3](https://pub.dev/packages/sqlite3) with `source: sqlite3mc` | [SQLCipher](https://github.com/sqlcipher/sqlcipher-android) | SQLCipher |
+| M10: encryption | [cryptography](https://pub.dev/packages/cryptography) | [Tink](https://developers.google.com/tink) | [CryptoKit](https://developer.apple.com/documentation/cryptokit) |
+
+Two that older guides still name are no longer a good choice: Android's
+`EncryptedSharedPreferences` is deprecated, and `sqlcipher_flutter_libs` has ended in favor
+of `sqlite3` 3.x.
+
+### Rules that no package can follow for you
+
+- Never put an API secret or a private key in the app. Anyone can take it out, also with
+  `--obfuscate`.
+- Check every permission and every input again on the server. A changed app can send
+  anything.
+- Do not keep the user's password. Keep a token that expires and that the server can revoke.
+- Do not write tokens or personal data to logs, analytics or crash reports.
+- Collect only what you need, tell the user why, and let them delete it.
+- Do not invent your own encryption, and never put its key in the code.
+
+For a full list, use the [OWASP MASVS](https://mas.owasp.org/MASVS/).
+
 ## How it works
 
 | Check | Platform | Method |
@@ -464,14 +566,18 @@ screens.
 | Biometrics | iOS | `LAContext.evaluatedPolicyDomainState`, kept in the Keychain |
 | Location | iOS | `CLLocationSourceInformation.isSimulatedBySoftware`, without linking Core Location |
 | Touches | Android | `View.filterTouchesWhenObscured` |
+| Traffic interception | Android | `ConnectivityManager.getDefaultProxy`, and the authorities in `AndroidCAStore` that are not from the system |
+| Traffic interception | iOS | `CFNetworkCopySystemProxySettings` |
+| App settings | Android | `FLAG_ALLOW_BACKUP`, `NetworkSecurityPolicy` and the exported components |
+| App settings | iOS | `NSAppTransportSecurity` and `UIFileSharingEnabled` in `Info.plist` |
 | Native windows | Android 10+ | `WindowInspector`, each time a window loses the focus |
 | App switcher | Android 13+ | `Activity.setRecentsScreenshotEnabled` |
 | App switcher | iOS | A black `UIWindow` while the scene is not active |
 
 The Android part adds the `ACCESS_NETWORK_STATE`, `DETECT_SCREEN_CAPTURE`,
 `DETECT_SCREEN_RECORDING` and `HIDE_OVERLAY_WINDOWS` permissions, which Android grants without asking the
-user. It also adds a `<queries>` entry for accessibility services, even if you do not use
-`untrustedAccessibility`.
+user. It also adds `<queries>` entries for accessibility services and for apps with an icon
+in the launcher, even if you do not use `untrustedAccessibility` or `scanForMalware`.
 
 ## Limits
 
@@ -547,8 +653,10 @@ signals instead of blocking the user on it alone.
 - `multiInstance` finds apps that run others inside themselves, and Xiaomi-style
   clones. It does not report work profiles or other users.
 - `automation` reports that Appium is installed, not that it is in use now.
-- On iOS, the team ID is read from the Keychain group. Apps created before 2011
-  can have another prefix there.
+- On iOS, the team ID is read from the app's own signature. If that cannot be read, it
+  comes from the Keychain group, where some old apps have another prefix.
+- `root` is `unknown` for an iOS app on a Mac, which has files that only a jailbreak has
+  on an iPhone.
 - On iOS, apps from an alternative marketplace in the EU are not reported by
   `unofficialStore`, and `deviceIdChanged` can also change with test builds.
 - `root` and `unofficialStore` are `unknown` in the iOS Simulator.
@@ -563,6 +671,16 @@ signals instead of blocking the user on it alone.
   Popups that never take the focus are not covered.
 - On Android, `copySensitive` cannot remove the text while the app is in the background.
   It does so when the user returns, and not at all if the app was closed.
+- `trafficInterception` only tells you that someone could read the traffic. Companies,
+  schools and some ad blockers use a proxy or a certificate too. To stop it, use
+  [certificate pinning](#certificate-pinning).
+- `trafficInterception` does not see a proxy on the router or in a VPN, and on iOS not a
+  certificate that the user added. A certificate that was mounted over those of Android is
+  reported by `root` instead, as `mount:cacerts`.
+- `insecureSettings` does not see which files a backup leaves out, or http that Android
+  allows for single domains. An exported part can be safe if it checks its callers.
+- The http settings do not apply to Dart's `HttpClient`, which can always use plain http.
+  [`pinnedHttpClient`](#certificate-pinning) refuses it.
 - Nothing can stop someone from photographing the screen with another device.
 
 ## Certificate pinning

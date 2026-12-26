@@ -207,8 +207,8 @@ class AppSecurityHandler {
   /// Emits the current status of [threat] to the first listener, then every
   /// change.
   ///
-  /// It checks again each time the app returns from the background, and in
-  /// between only with `SecurityConfig.recheckInterval`: call [checkThreat]
+  /// It checks again each time the app returns from the background. In between,
+  /// some checks repeat every `SecurityConfig.recheckInterval`: call [checkThreat]
   /// before a sensitive action. The same status is never emitted twice in a row.
   ///
   /// This is a broadcast stream, so a listener that joins later only gets the
@@ -227,7 +227,7 @@ class AppSecurityHandler {
   ///
   /// Every new listener gets the current results first, one by one as the checks
   /// finish, and then each change. The checks run again each time the app
-  /// returns from the background, and in between only with
+  /// returns from the background. In between, some repeat every
   /// `SecurityConfig.recheckInterval`: call [checkThreat] before a sensitive
   /// action. Call [configure] before you listen.
   ///
@@ -271,7 +271,8 @@ class AppSecurityHandler {
   /// faces from now on.
   ///
   /// [SecurityThreat.deviceBinding], [SecurityThreat.deviceIdChanged] and
-  /// [SecurityThreat.biometricsChanged] stay detected until you call it. Do so after the user has signed in again.
+  /// [SecurityThreat.biometricsChanged] stay detected until you call it. Do so
+  /// after the user has signed in again.
   Future<void> trustCurrentDevice() => _platform.trustCurrentDevice();
 
   /// Compares the installed apps with [rules]. Android only.

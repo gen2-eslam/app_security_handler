@@ -26,7 +26,8 @@ internal class HookDetector(
                 THREADS.filter { name -> threads.any { it.startsWith(name) } }.forEach {
                     add("thread:$it")
                 }
-                if (probe.openFiles().any { file -> PIPES.any { it in file } }) add("pipe")
+                val open = probe.openFiles().map(::searchable)
+                if (open.any { file -> PIPES.any { it in file } }) add("pipe")
                 modifiedCode.orEmpty().forEach { add("code:$it") }
                 addAll(probe.changedFunctions())
                 CLASSES.filter(probe::hasClass).forEach { add("class:$it") }
@@ -39,7 +40,9 @@ internal class HookDetector(
     /** Folders under /data/app have random names, which can contain any short word. */
     private fun searchable(line: String): String {
         val path = '/' + line.substringAfter('/', "")
-        return (if (path.startsWith("/data/app/")) path.substringAfterLast('/') else path).lowercase()
+        val name = if (path.startsWith("/data/app/")) path.substringAfterLast('/') else path
+        // An honest app can have this word in its name, and "frida" is a part of it.
+        return name.lowercase().replace("friday", "")
     }
 
     private companion object {

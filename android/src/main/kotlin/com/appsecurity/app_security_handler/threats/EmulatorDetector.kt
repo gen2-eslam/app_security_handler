@@ -4,7 +4,12 @@ import android.os.Build
 import com.appsecurity.app_security_handler.detectors.DetectionResult
 import com.appsecurity.app_security_handler.detectors.ThreatDetector
 
-/** Finds an emulator by the names it gives its hardware and by its own files. */
+/**
+ * Finds an emulator by the names it gives its hardware and by its own files.
+ *
+ * A tool in the app can change the names in [Build], so the system properties that
+ * they come from are checked too.
+ */
 internal class EmulatorDetector(
     private val probe: DeviceProbe,
     private val build: BuildInfo = BuildInfo(),
@@ -15,28 +20,40 @@ internal class EmulatorDetector(
         val product: String = Build.PRODUCT.orEmpty(),
         val model: String = Build.MODEL.orEmpty(),
         val manufacturer: String = Build.MANUFACTURER.orEmpty(),
-    )
+    ) {
+        fun findings(): List<String> =
+            buildList {
+                if (hardware.lowercase() in HARDWARE) add("hardware:$hardware")
+                if (fingerprint.startsWith("generic/") ||
+                    fingerprint.contains("/emulator") ||
+                    fingerprint.contains("vbox86p")
+                ) {
+                    add("fingerprint")
+                }
+                if (PRODUCTS.any { product.startsWith(it) }) add("product:$product")
+                if (model.contains("Android SDK built for") || model == "Emulator") {
+                    add("model:$model")
+                }
+                if (manufacturer.contains("Genymotion")) add("manufacturer")
+            }
+    }
 
     override val id = "emulator"
 
     override fun check(): DetectionResult =
         resultOf(
-            buildList {
-                if (build.hardware.lowercase() in HARDWARE) add("hardware:${build.hardware}")
-                if (build.fingerprint.startsWith("generic/") ||
-                    build.fingerprint.contains("/emulator") ||
-                    build.fingerprint.contains("vbox86p")
-                ) {
-                    add("fingerprint")
-                }
-                if (PRODUCTS.any { build.product.startsWith(it) }) add("product:${build.product}")
-                if (build.model.contains("Android SDK built for") || build.model == "Emulator") {
-                    add("model:${build.model}")
-                }
-                if (build.manufacturer.contains("Genymotion")) add("manufacturer")
-                PROPERTIES.filter { probe.property(it) == "1" }.forEach { add("property:$it") }
-                FILES.filter(probe::exists).forEach { add("file:$it") }
-            },
+            (build.findings() + systemBuild().findings()).distinct() +
+                PROPERTIES.filter { probe.property(it) == "1" }.map { "property:$it" } +
+                FILES.filter(probe::exists).map { "file:$it" },
+        )
+
+    private fun systemBuild() =
+        BuildInfo(
+            hardware = probe.property("ro.hardware"),
+            fingerprint = probe.property("ro.build.fingerprint"),
+            product = probe.property("ro.product.name"),
+            model = probe.property("ro.product.model"),
+            manufacturer = probe.property("ro.product.manufacturer"),
         )
 
     private companion object {
