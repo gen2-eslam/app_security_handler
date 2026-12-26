@@ -45,7 +45,7 @@ android {
     }
 
     defaultConfig {
-        minSdk = 24
+        minSdk = 30
         consumerProguardFiles("consumer-rules.pro")
         externalNativeBuild {
             cmake {

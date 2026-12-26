@@ -6,7 +6,7 @@ import PackageDescription
 let package = Package(
     name: "app_security_handler",
     platforms: [
-        .iOS("15.0")
+        .iOS("18.0")
     ],
     products: [
         .library(name: "app-security-handler", targets: ["app_security_handler"])

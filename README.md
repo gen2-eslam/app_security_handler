@@ -4,6 +4,21 @@ Runtime security checks for Flutter apps. It detects a running VPN and
 a missing screen lock on Android and iOS, and developer mode on Android. It reports screenshots, and it can pin your server's
 certificate key. Every feature is optional: nothing runs until you use it.
 
+## Requirements
+
+- Android 11 (API level 30) or later
+- iOS 18 or later
+
+Older versions miss security fixes that an app cannot replace. Android 10 and older
+are open to StrandHogg, where another app shows its own screen in place of yours.
+Your app needs at least the same minimum, or it does not build:
+
+- Android: `minSdk = 30` in `android/app/build.gradle.kts`.
+- iOS: a deployment target of 18.0 in Xcode, and `platform :ios, '18.0'` in the
+  `Podfile` if you have one.
+
+A recent version can still lack the latest security updates.
+
 ## Usage
 
 ```dart
@@ -71,7 +86,7 @@ final status = await security.checkDevMode();
 `DevModeStatus` is `enabled`, `disabled` or `unknown`. The package checks again
 each time the app returns from the background.
 
-On iOS the status is always `unknown`. iOS 16 and later have a Developer Mode,
+On iOS the status is always `unknown`. iOS has a Developer Mode,
 but Apple has no public API that tells an app about it.
 
 ### Screenshots
@@ -104,7 +119,7 @@ await security.setScreenshotBlocking(enabled: false);
 | Platform | Detect | Block |
 |---|---|---|
 | Android 14 and later | Yes | Yes |
-| Android 7 to 13 | `unsupported` | Yes |
+| Android 11 to 13 | `unsupported` | Yes |
 | iOS | Yes | Only with `iosSecureField: true` |
 
 `iosSecureField` draws the app inside a secure text field, which iOS leaves out
@@ -147,7 +162,7 @@ listener.
 | Platform | Detect | Black recording |
 |---|---|---|
 | Android 15 and later | Yes | Yes, with `setScreenshotBlocking` |
-| Android 7 to 14 | `unsupported` | Yes, with `setScreenshotBlocking` |
+| Android 11 to 14 | `unsupported` | Yes, with `setScreenshotBlocking` |
 | iOS | Yes | Yes, with `setScreenRecordingCover`, or `setScreenshotBlocking` with `iosSecureField` |
 
 ### Threats

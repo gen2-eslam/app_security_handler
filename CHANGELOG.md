@@ -1,5 +1,6 @@
 ## 0.0.1
 
+* Require Android 11 (API level 30) and iOS 18 or later.
 * Add VPN detection for Android and iOS with `checkVpn` and `onVpnChanged`.
 * Add an optional screen lock check for Android and iOS with `checkPasscode` and
   `onPasscode`.
