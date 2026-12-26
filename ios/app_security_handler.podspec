@@ -4,7 +4,7 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'app_security_handler'
-  s.version          = '1.3.1'
+  s.version          = '1.4.0'
   s.summary          = 'Runtime security checks for Flutter apps.'
   s.description      = <<-DESC
 Runtime security checks for Flutter apps, starting with VPN detection.

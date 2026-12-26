@@ -231,7 +231,8 @@ void main() {
           'name': 'Bad',
           'version': '1',
           'installer': null,
-          'reasons': ['blockedHash', 'grantedPermissions'],
+          'reasons': ['blockedHash', 'grantedPermissions', 'signals'],
+          'signals': ['accessibility', 'overlay'],
         },
       ],
     };
@@ -241,6 +242,7 @@ void main() {
         grantedPermissions: [
           {'sms'},
         ],
+        signals: MalwareRules.bankingTrojanSignals,
       ),
     );
     expect(scan.sawAllApps, isFalse);
@@ -248,12 +250,18 @@ void main() {
     expect(scan.apps.single.reasons, {
       MalwareReason.blockedHash,
       MalwareReason.grantedPermissions,
+      MalwareReason.signals,
+    });
+    expect(scan.apps.single.signals, {
+      MalwareSignal.accessibility,
+      MalwareSignal.overlay,
     });
     final sent = calls.single.arguments as Map;
     expect(sent['blockedHashes'], ['abc']);
     expect(sent['grantedPermissions'], [
       ['sms'],
     ]);
+    expect((sent['signals'] as List).first, ['accessibility', 'overlay']);
   });
 
   test('Android-only features do not reach iOS', () async {

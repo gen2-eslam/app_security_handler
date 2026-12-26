@@ -1,3 +1,14 @@
+## 1.4.0
+
+* `scanForMalware` can report apps by what they can do together, such as controlling the
+  screen and drawing over other apps: `MalwareRules.signals`, with
+  `MalwareRules.bankingTrojanSignals` as a start. `SuspiciousApp.signals` lists them.
+* Fix `MalwareRules.grantedPermissions`: `SYSTEM_ALERT_WINDOW` and other permissions with a
+  page of their own in the settings never counted as granted.
+* `MalwareRules.blockedHashes` is compared with every APK file of an app, not only the first.
+* The Android manifest adds `<queries>` entries for notification listeners and device
+  admins, so that the scan sees them without an icon.
+
 ## 1.3.1
 
 * Change the license from GPL 3.0 to MPL 2.0. Apps that include this package can be closed

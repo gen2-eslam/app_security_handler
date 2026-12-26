@@ -500,18 +500,36 @@ your server has to do are in [doc/server_verification.md](doc/server_verificatio
 final scan = await security.scanForMalware(MalwareRules(
   blockedPackages: {'com.example.malware'},
   trustedInstallers: {'com.android.vending'},
-  grantedPermissions: [
-    {'android.permission.READ_SMS', 'android.permission.SYSTEM_ALERT_WINDOW'},
-  ],
+  signals: MalwareRules.bankingTrojanSignals,
 ));
 for (final app in scan.apps) {
-  print('${app.packageName}: ${app.reasons}');
+  if (app.reasons.contains(MalwareReason.signals)) {
+    print('${app.packageName} can do too much: ${app.signals}');
+  }
 }
 ```
 
+`signals` looks at what an app can do right now, and reports it only when it can do several
+things that banking trojans need together:
+
+| Signal | The app |
+|---|---|
+| `accessibility` | Has its accessibility service on: it can read the screen and tap |
+| `overlay` | May draw over other apps |
+| `sms` | May read or receive text messages |
+| `notifications` | May read notifications |
+| `deviceAdmin` | Is a device admin |
+| `installsApps` | May install other apps |
+
+`bankingTrojanSignals` is a start, and you can write your own sets. With `trustedInstallers`,
+apps from those stores are left out, and every other app is also reported as
+`untrustedInstaller`, which alone does not mean much. Honest apps can match too, so tell
+the user what you found instead of calling it malware.
+
 The package has no list of malware: you supply the rules. Android 11 and later
 hide apps from yours. The package's manifest makes the ones with an icon in the
-launcher visible. Malware can hide its icon: list the package names you look for
+launcher visible, and those with an accessibility service, a notification listener or a
+device admin. Malware without any of these stays hidden: list the package names you look for
 under `<queries>` in your manifest, or add `QUERY_ALL_PACKAGES`, which Google Play
 only accepts for some kinds of app. `scan.sawAllApps` is false without that
 permission, because apps may be hidden.
@@ -796,6 +814,9 @@ signals instead of blocking the user on it alone.
   change too.
 - `untrustedAccessibility` also reports an honest app that was not installed from a
   store. It cannot see malware that came from the store or with the system.
+- `scanForMalware` compares what Android says about other apps. It does not read their code
+  or memory, and with `trustedInstallers` it does not judge apps from those stores. New
+  malware often changes its name, file and certificate, so block lists alone miss it.
 - Many honest devices no longer get updates. Set the minimum for `outdatedSystem` low.
 - With `setNativeWindowProtection`, a dialog is open for a moment before it is protected.
   Popups that never take the focus are not covered.

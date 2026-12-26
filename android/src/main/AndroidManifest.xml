@@ -28,6 +28,13 @@
         <intent>
             <action android:name="android.view.InputMethod" />
         </intent>
+        <!-- scanForMalware looks for these, because malware can hide its icon. -->
+        <intent>
+            <action android:name="android.service.notification.NotificationListenerService" />
+        </intent>
+        <intent>
+            <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+        </intent>
         <!-- scanForMalware compares the apps with an icon in the launcher. -->
         <intent>
             <action android:name="android.intent.action.MAIN" />

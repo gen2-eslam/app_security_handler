@@ -1,5 +1,9 @@
 package com.appsecurity.app_security_handler.threats
 
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.view.accessibility.AccessibilityManager
 import com.appsecurity.app_security_handler.detectors.DetectionResult
 
 /** An accessibility service that the user turned on. */
@@ -30,7 +34,17 @@ internal class AccessibilityDetector(
         )
     }
 
-    private companion object {
-        const val GOOGLE_PLAY = "com.android.vending"
+    companion object {
+        private const val GOOGLE_PLAY = "com.android.vending"
+
+        fun enabledServices(context: Context): List<EnabledService> =
+            (context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager)
+                .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+                .map {
+                    val app = it.resolveInfo.serviceInfo.applicationInfo
+                    EnabledService(app.packageName, app.flags and ApplicationInfo.FLAG_SYSTEM != 0)
+                }
+                // The app can have a service of its own.
+                .filter { it.packageName != context.packageName }
     }
 }

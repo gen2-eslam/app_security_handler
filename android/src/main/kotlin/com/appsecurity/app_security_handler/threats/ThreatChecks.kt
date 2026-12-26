@@ -1,7 +1,6 @@
 package com.appsecurity.app_security_handler.threats
 
 import android.Manifest
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
@@ -13,7 +12,6 @@ import android.os.Build
 import android.os.Debug
 import android.os.Process
 import android.provider.Settings
-import android.view.accessibility.AccessibilityManager
 import com.appsecurity.app_security_handler.detectors.DetectionResult
 import com.appsecurity.app_security_handler.detectors.ThreatDetector
 import java.io.File
@@ -49,16 +47,6 @@ internal class ThreatChecks(
     }
 
     companion object {
-        private fun enabledServices(context: Context): List<EnabledService> =
-            (context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager)
-                .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
-                .map {
-                    val app = it.resolveInfo.serviceInfo.applicationInfo
-                    EnabledService(app.packageName, app.flags and ApplicationInfo.FLAG_SYSTEM != 0)
-                }
-                // The app can have a service of its own.
-                .filter { it.packageName != context.packageName }
-
         @SuppressLint("HardwareIds")
         fun create(context: Context): ThreatChecks {
             val probe = NativeProbe.create()
@@ -140,7 +128,7 @@ internal class ThreatChecks(
                     biometrics,
                     OutdatedSystemDetector(),
                     AccessibilityDetector(
-                        { enabledServices(context) },
+                        { AccessibilityDetector.enabledServices(context) },
                         { UnofficialStoreDetector.installerOf(packages, it) },
                     ),
                     KeyboardDetector(
