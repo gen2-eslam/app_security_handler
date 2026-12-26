@@ -167,7 +167,7 @@ listener.
 
 ### Threats
 
-Seventeen more checks share three methods:
+Twenty more checks share three methods. Three of them are [optional](#optional-checks):
 
 ```dart
 security.configure(SecurityConfig(
@@ -219,9 +219,12 @@ check could not run, so do not treat it as safe. `details` says why.
 | `adb` | Yes | `unknown` | |
 | `multiInstance` | Yes | `unknown` | |
 | `unsecureWifi` | Android 12+ | `unknown` | |
-| `locationSpoofing` | Yes | `unknown` | The location permission, which the package never asks for |
+| `locationSpoofing` | Yes | Yes | The location permission, which the package never asks for |
 | `automation` | Yes | `unknown` | |
 | `bootloader` | Yes | `unknown` | Hardware key attestation and the `INTERNET` permission |
+| `untrustedAccessibility` | Yes | `unknown` | `threats` |
+| `biometricsChanged` | Yes | Yes | `threats`, and an enrolled fingerprint or face |
+| `outdatedSystem` | Yes | Yes | `threats` and a minimum |
 
 The certificate hash is the one that signs the app users get. With Play App
 Signing, copy it from the Play Console and convert it:
@@ -233,6 +236,43 @@ echo "<SHA-256 fingerprint AA:BB:...>" | xxd -r -p | base64
 `deviceBinding` and `deviceIdChanged` compare with the first check, and stay
 `detected` until you call `trustCurrentDevice()`. Do so after the user has signed
 in again.
+
+### Optional checks
+
+You choose what `checkAllThreats` and `onSecurityEvent` run. Leave out any check you
+do not want, and add the ones that are off by default:
+
+```dart
+security.configure(SecurityConfig(
+  threats: {
+    ...SecurityThreat.standard, // The default
+    SecurityThreat.untrustedAccessibility,
+    SecurityThreat.biometricsChanged,
+    SecurityThreat.outdatedSystem,
+  }..remove(SecurityThreat.emulator),
+
+  // For outdatedSystem. Set only what you need.
+  minimumAndroidSdk: 29,
+  minimumAndroidSecurityPatch: DateTime(2025),
+  minimumIosVersion: '17.0',
+
+  // For untrustedAccessibility: apps to accept from any source.
+  trustedAccessibilityApps: ['com.example.reader'],
+
+  // Check again while the app is open. Off by default.
+  recheckInterval: const Duration(seconds: 30),
+));
+```
+
+`checkThreat` and `onThreat` run any check you ask for, also one that is not in
+`threats`.
+
+`recheckInterval` repeats only root, hooks, debugger, ADB, Wi-Fi, location, automation
+and accessibility services, only while someone listens and the app is open. The hook
+check reads the app's code in memory, so do not repeat it every second or two.
+
+`biometricsChanged` stays `detected` until you call `trustCurrentDevice()`. Ask the user
+to sign in again first.
 
 ### All checks in one stream
 
@@ -311,6 +351,62 @@ hide most apps from yours. List the ones you look for under `<queries>` in your
 manifest, or add `QUERY_ALL_PACKAGES`, which Google Play only accepts for some
 kinds of app. `scan.sawAllApps` tells you whether anything was hidden.
 
+### Lock the app (optional)
+
+`SecurityGate` shows your own screen instead of the app while one of the threats you
+choose is detected. Nothing is locked without it.
+
+```dart
+MaterialApp(
+  builder: (context, child) => SecurityGate(
+    lockOn: const {SecurityThreat.root, SecurityThreat.hooks},
+    lockedBuilder: (context, threats) => const BlockedPage(),
+    onLocked: (threats) => auth.signOut(), // Optional
+    child: child!,
+  ),
+)
+```
+
+The app keeps its state and comes back when the threat is gone. `unknown` neither locks
+nor unlocks. A check can be wrong about an honest user, so choose few threats and tell
+the user how to reach you.
+
+### Send results to your server (optional)
+
+```dart
+final reporting = security.startReporting(SecurityReporter(
+  send: (reports) => api.sendReports([for (final r in reports) r.toJson()]),
+));
+
+// Later, for example when the user signs out.
+await reporting.stop();
+```
+
+You send with your own client, so pinning and sign-in are yours. Only `detected` results
+are sent, unless you pass `shouldReport`. A report has a random ID, the time, the check
+and its state. `includeDetails` adds what was found, which can name apps on the device:
+tell your users if you turn it on. Reports wait in memory and are sent again after a
+failure, and are lost when the app closes.
+
+### Copy a secret (optional)
+
+```dart
+await security.copySensitive(password, clearAfter: const Duration(seconds: 30));
+```
+
+Android 13 and later hide the text in the preview, and iOS keeps it off the user's other
+devices. It is removed after `clearAfter`, unless something else was copied.
+
+### App switcher (optional)
+
+```dart
+final hidden = await security.setAppSwitcherCover(enabled: true);
+```
+
+On iOS a black window covers the app while it is not active, which includes the moment
+behind a system dialog or Face ID. Android needs version 13. On older versions the result
+is false, and `setScreenshotBlocking` hides the picture too.
+
 ### Calls and screen control (Android)
 
 ```dart
@@ -324,10 +420,18 @@ security.onOngoingCall.listen((state) {
 // On a sensitive screen.
 await security.setOverlayBlocking(enabled: true);       // Android 12+
 await security.setScreenControlBlocking(enabled: true); // Accessibility services
+await security.setObscuredTouchBlocking(enabled: true); // Every version
+
+// Extend the blocks above, and screenshot blocking, to native dialogs. Android 10+
+await security.setNativeWindowProtection(enabled: true);
 ```
 
 `setScreenControlBlocking` also hides the app from TalkBack before Android 14, so
 turn it off when the user leaves the screen.
+
+`setObscuredTouchBlocking` ignores a touch that passes through a window of another app. A
+screen filter app can then make your app stop answering, so use it only on sensitive
+screens.
 
 ## How it works
 
@@ -355,10 +459,19 @@ turn it off when the user leaves the screen.
 | Device binding | Both | A hashed Android ID, or a random ID in the iOS Keychain |
 | Time | Android 13+ | `SystemClock.currentNetworkTimeClock` |
 | Calls | Android | The mode of `AudioManager` |
+| Accessibility services | Android | The services that are on, and the store that installed them |
+| Biometrics | Android | A key that Android destroys when the enrolled biometrics change |
+| Biometrics | iOS | `LAContext.evaluatedPolicyDomainState`, kept in the Keychain |
+| Location | iOS | `CLLocationSourceInformation.isSimulatedBySoftware`, without linking Core Location |
+| Touches | Android | `View.filterTouchesWhenObscured` |
+| Native windows | Android 10+ | `WindowInspector`, each time a window loses the focus |
+| App switcher | Android 13+ | `Activity.setRecentsScreenshotEnabled` |
+| App switcher | iOS | A black `UIWindow` while the scene is not active |
 
 The Android part adds the `ACCESS_NETWORK_STATE`, `DETECT_SCREEN_CAPTURE`,
 `DETECT_SCREEN_RECORDING` and `HIDE_OVERLAY_WINDOWS` permissions, which Android grants without asking the
-user.
+user. It also adds a `<queries>` entry for accessibility services, even if you do not use
+`untrustedAccessibility`.
 
 ## Limits
 
@@ -391,8 +504,8 @@ signals instead of blocking the user on it alone.
 - On iOS, `iosSecureField` does not cover the keyboard or windows above the app,
   such as those of other plugins.
 - A file that the user opens in or shares with another app is not protected.
-- Screenshot blocking covers the Flutter activity. Activities opened by other
-  plugins are not covered.
+- Screenshot blocking covers the Flutter activity. Dialogs and activities opened by
+  other plugins need `setNativeWindowProtection` too.
 - Tools that hide root, a jailbreak or Frida can defeat these checks. For strong
   proof, use [server verification](#server-verification-optional) too.
 - `code:` in the details of `hooks` means that code in memory differs from its file,
@@ -439,6 +552,17 @@ signals instead of blocking the user on it alone.
 - On iOS, apps from an alternative marketplace in the EU are not reported by
   `unofficialStore`, and `deviceIdChanged` can also change with test builds.
 - `root` and `unofficialStore` are `unknown` in the iOS Simulator.
+- `biometricsChanged` compares with its first check, so it cannot see an earlier change.
+  On Android it only sees strong (class 3) biometrics, and removing one of several does
+  not count. On iOS it does, but Apple says a major iOS update can rarely look like a
+  change too.
+- `untrustedAccessibility` also reports an honest app that was not installed from a
+  store. It cannot see malware that came from the store or with the system.
+- Many honest devices no longer get updates. Set the minimum for `outdatedSystem` low.
+- With `setNativeWindowProtection`, a dialog is open for a moment before it is protected.
+  Popups that never take the focus are not covered.
+- On Android, `copySensitive` cannot remove the text while the app is in the background.
+  It does so when the user returns, and not at all if the app was closed.
 - Nothing can stop someone from photographing the screen with another device.
 
 ## Certificate pinning

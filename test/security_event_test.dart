@@ -92,9 +92,9 @@ void main() {
     platform.threats[SecurityThreat.root] = ThreatState.detected;
     final subscription = handler.onSecurityEvent.listen(events.add);
     await pumpEventQueue();
-    expect(events, hasLength(SecurityThreat.values.length + 4));
+    expect(events, hasLength(SecurityThreat.standard.length + 4));
     expect(states(), {
-      for (final threat in SecurityThreat.values)
+      for (final threat in SecurityThreat.standard)
         threat.name: ThreatState.notDetected,
       'root': ThreatState.detected,
       // Tests are not obfuscated.
@@ -165,10 +165,10 @@ void main() {
       ];
       await pumpEventQueue();
       final checks = platform.threatChecks;
-      expect(checks, SecurityThreat.values.length);
+      expect(checks, SecurityThreat.standard.length);
       others.add(handler.onSecurityEvent.listen(events.add));
       await pumpEventQueue();
-      expect(events, hasLength(SecurityThreat.values.length + 4));
+      expect(events, hasLength(SecurityThreat.standard.length + 4));
       expect(platform.threatChecks, checks);
       for (final other in others) {
         await other.cancel();
@@ -185,7 +185,7 @@ void main() {
     );
     await pumpEventQueue();
     expect(errors.single, isA<StateError>());
-    expect(events, hasLength(SecurityThreat.values.length + 3));
+    expect(events, hasLength(SecurityThreat.standard.length + 3));
     await subscription.cancel();
   });
 

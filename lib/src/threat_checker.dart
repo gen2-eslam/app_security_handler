@@ -11,6 +11,19 @@ class ThreatChecker {
   /// The Android side uses the same limit.
   static const _allowedOffset = Duration(minutes: 5);
 
+  /// Their answer can change while the app is open. The others are slow, ask
+  /// your server, or need the user to leave the app first.
+  static const _repeatable = {
+    SecurityThreat.root,
+    SecurityThreat.hooks,
+    SecurityThreat.debugger,
+    SecurityThreat.adb,
+    SecurityThreat.unsecureWifi,
+    SecurityThreat.locationSpoofing,
+    SecurityThreat.automation,
+    SecurityThreat.untrustedAccessibility,
+  };
+
   final SecurityPlatform _platform;
   final _monitors = <SecurityThreat, StatusMonitor<ThreatStatus>>{};
   SecurityConfig _config = SecurityConfig();
@@ -21,6 +34,16 @@ class ThreatChecker {
     final settings = config.serverVerification;
     _server = settings != null && settings.isOnThisPlatform
         ? ServerVerifier(_platform, settings)
+        : null;
+  }
+
+  /// The checks to run when the app does not ask for a certain one.
+  Set<SecurityThreat> get enabled => _config.threats ?? SecurityThreat.standard;
+
+  Duration? _intervalOf(SecurityThreat threat) {
+    final isLocal = _server == null || !ServerVerifier.threats.contains(threat);
+    return isLocal && _repeatable.contains(threat)
+        ? _config.recheckInterval
         : null;
   }
 
@@ -63,14 +86,16 @@ class ThreatChecker {
           isSame: threat == SecurityThreat.timeSpoofing
               ? (a, b) => a.state == b.state
               : null,
+          interval: () => _intervalOf(threat),
         ),
       );
 
   Future<Map<SecurityThreat, ThreatStatus>> checkAll() async {
+    final threats = enabled.toList();
     final results = await Future.wait(
-      SecurityThreat.values.map((threat) => check(threat, canReuse: true)),
+      threats.map((threat) => check(threat, canReuse: true)),
     );
-    return Map.fromIterables(SecurityThreat.values, results);
+    return Map.fromIterables(threats, results);
   }
 
   static Future<ThreatStatus> _compareTime(

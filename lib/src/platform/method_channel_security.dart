@@ -141,6 +141,23 @@ class MethodChannelSecurity implements SecurityPlatform {
     'accepted': accepted,
   });
 
+  @override
+  Future<bool> setAppSwitcherCover(bool enabled) async =>
+      await _methods.invokeMethod<bool>('setAppSwitcherCover', enabled) ??
+      false;
+
+  @override
+  Future<void> copySensitive(String text, Duration clearAfter) =>
+      _methods.invokeMethod<void>('copySensitive', {
+        'text': text,
+        'clearAfterMs': clearAfter.inMilliseconds,
+      });
+
+  @override
+  Future<bool> clearSensitive() async =>
+      !_isAndroid ||
+      (await _methods.invokeMethod<bool>('clearSensitive') ?? false);
+
   // The rest is only on Android.
 
   static bool get _isAndroid => defaultTargetPlatform == TargetPlatform.android;
@@ -188,6 +205,14 @@ class MethodChannelSecurity implements SecurityPlatform {
   @override
   Future<bool> setScreenControlBlocking(bool enabled) =>
       _askAndroid('setScreenControlBlocking', enabled);
+
+  @override
+  Future<bool> setObscuredTouchBlocking(bool enabled) =>
+      _askAndroid('setObscuredTouchBlocking', enabled);
+
+  @override
+  Future<bool> setNativeWindowProtection(bool enabled) =>
+      _askAndroid('setNativeWindowProtection', enabled);
 
   @override
   Future<bool> isOverlayBlocked() => _askAndroid('isOverlayBlocked');

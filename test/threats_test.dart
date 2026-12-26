@@ -40,6 +40,7 @@ void main() {
         androidPackageName: 'com.app',
         androidCertificateHashes: [_hash],
         iosTeamId: 'A1B2C3D4E5',
+        minimumAndroidSecurityPatch: DateTime(2026, 1, 5),
       ),
     );
     answer = (_) => {
@@ -59,6 +60,10 @@ void main() {
         'androidStores': <String>[],
         'iosBundleIds': <String>[],
         'iosTeamId': 'A1B2C3D4E5',
+        'trustedAccessibilityApps': <String>[],
+        'minimumAndroidSdk': null,
+        'minimumAndroidSecurityPatch': '2026-01-05',
+        'minimumIosVersion': null,
       },
     });
   });
@@ -74,7 +79,7 @@ void main() {
 
   test('checks every threat', () async {
     final all = await handler.checkAllThreats();
-    expect(all.keys, SecurityThreat.values);
+    expect(all.keys, SecurityThreat.standard);
     expect(all[SecurityThreat.root]!.state, ThreatState.notDetected);
   });
 

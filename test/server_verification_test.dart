@@ -90,7 +90,7 @@ void main() {
   test('nothing changes without it', () async {
     final all = await handler.checkAllThreats();
     expect(proofs, isEmpty);
-    expect(local.toSet(), SecurityThreat.values.map((t) => t.name).toSet());
+    expect(local.toSet(), SecurityThreat.standard.map((t) => t.name).toSet());
     expect(all.values.map((s) => s.source).toSet(), {ThreatSource.local});
   });
 

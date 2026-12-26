@@ -59,4 +59,23 @@ internal class WindowProtectionTest {
         assertTrue(new.setEnabled(true))
         verify(view).setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
     }
+
+    @Test
+    fun `touches through other windows are ignored`() {
+        val blocker = ObscuredTouchBlocker().apply { setActivity(activity) }
+        assertTrue(blocker.setEnabled(true))
+        verify(view).filterTouchesWhenObscured = true
+        assertFalse(blocker.setEnabled(false))
+        verify(view).filterTouchesWhenObscured = false
+    }
+
+    @Test
+    fun `the recent apps show no picture from Android 13`() {
+        val old = RecentsBlocker(sdkInt = 32).apply { setActivity(activity) }
+        assertFalse(old.setEnabled(true))
+        verify(activity, never()).setRecentsScreenshotEnabled(false)
+        val new = RecentsBlocker(sdkInt = 33).apply { setActivity(activity) }
+        assertTrue(new.setEnabled(true))
+        verify(activity).setRecentsScreenshotEnabled(false)
+    }
 }

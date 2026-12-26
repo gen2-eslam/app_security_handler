@@ -27,10 +27,19 @@ class _SecurityPageState extends State<SecurityPage> {
   int _screenshots = 0;
   bool _blocking = false;
   bool _covering = false;
+  final _optional = <String>{};
 
   @override
   void initState() {
     super.initState();
+    _security.configure(
+      SecurityConfig(
+        threats: SecurityThreat.values.toSet(),
+        recheckInterval: const Duration(seconds: 10),
+        minimumAndroidSdk: 29,
+        minimumIosVersion: '17.0',
+      ),
+    );
     _subscription = _security.onSecurityEvent.listen(
       _show,
       onError: (Object error) => debugPrint('A check failed: $error'),
@@ -63,6 +72,16 @@ class _SecurityPageState extends State<SecurityPage> {
     if (mounted) setState(() => _covering = enabled && supported);
   }
 
+  Future<void> _setOptional(
+    String title,
+    Future<bool> Function({required bool enabled}) set,
+    bool enabled,
+  ) async {
+    final isOn = await set(enabled: enabled);
+    if (!mounted) return;
+    setState(() => isOn ? _optional.add(title) : _optional.remove(title));
+  }
+
   /// As an app would do before a sensitive action.
   Future<void> _check() async {
     for (final MapEntry(key: threat, value: status)
@@ -93,6 +112,25 @@ class _SecurityPageState extends State<SecurityPage> {
             title: const Text('Black cover while recording (iOS)'),
             value: _covering,
             onChanged: _setCovering,
+          ),
+          for (final (title, set) in [
+            ('Cover in the app switcher', _security.setAppSwitcherCover),
+            ('Block overlays', _security.setOverlayBlocking),
+            ('Block obscured touches', _security.setObscuredTouchBlocking),
+            ('Block screen control', _security.setScreenControlBlocking),
+            ('Protect native dialogs', _security.setNativeWindowProtection),
+          ])
+            SwitchListTile(
+              title: Text(title),
+              value: _optional.contains(title),
+              onChanged: (enabled) => _setOptional(title, set, enabled),
+            ),
+          ListTile(
+            title: const Text('Copy a secret for 10 seconds'),
+            onTap: () => _security.copySensitive(
+              'secret',
+              clearAfter: const Duration(seconds: 10),
+            ),
           ),
           for (final event in _events.values)
             ListTile(

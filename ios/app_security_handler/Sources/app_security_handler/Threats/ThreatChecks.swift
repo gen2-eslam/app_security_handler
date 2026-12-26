@@ -33,6 +33,8 @@ final class ThreatChecks {
         JailbreakDetector(), HookDetector(), DebuggerDetector(), SimulatorDetector(),
         AppIntegrityDetector(), UnofficialStoreDetector(), SecureHardwareDetector(),
         DeviceBindingDetector(storage: storage), DeviceIdDetector(storage: storage),
+        BiometricsDetector(storage: storage), LocationSpoofingDetector(),
+        OutdatedSystemDetector(),
       ]
     self.detectors = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
     self.storage = storage
@@ -54,10 +56,12 @@ final class ThreatChecks {
 
   func trustCurrentDevice(completion: @escaping () -> Void) {
     queue.async { [storage, detectors] in
+      let usesBiometrics = storage.readKeychain(.biometrics) != .missing
       storage.reset()
       // Their first check remembers the current device.
       _ = detectors["deviceBinding"]?.check()
       _ = detectors["deviceIdChanged"]?.check()
+      if usesBiometrics { _ = detectors["biometricsChanged"]?.check() }
       DispatchQueue.main.async(execute: completion)
     }
   }

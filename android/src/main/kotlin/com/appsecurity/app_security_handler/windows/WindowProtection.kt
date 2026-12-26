@@ -77,29 +77,67 @@ internal class ScreenControlBlocker(
         activity: Activity,
         enabled: Boolean,
     ): Boolean {
-        val view = activity.window.decorView
-        if (sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            markSensitive(view, enabled)
+        hideFromServices(activity.window.decorView, enabled, sdkInt)
+        return true
+    }
+}
+
+internal fun hideFromServices(
+    view: View,
+    enabled: Boolean,
+    sdkInt: Int,
+) {
+    if (sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        markSensitive(view, enabled)
+        return
+    }
+    // The importance alone is only a hint, which a service can ignore.
+    view.accessibilityDelegate = if (enabled) EmptyWindow() else null
+    view.importantForAccessibility =
+        if (enabled) {
+            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         } else {
-            // The importance alone is only a hint, which a service can ignore.
-            view.accessibilityDelegate = if (enabled) EmptyWindow() else null
-            view.importantForAccessibility =
-                if (enabled) {
-                    View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                } else {
-                    View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-                }
+            View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         }
+}
+
+@TargetApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+private fun markSensitive(
+    view: View,
+    enabled: Boolean,
+) = view.setAccessibilityDataSensitive(
+    if (enabled) View.ACCESSIBILITY_DATA_SENSITIVE_YES else View.ACCESSIBILITY_DATA_SENSITIVE_AUTO,
+)
+
+/** Ignores touches that went through a window of another app. */
+internal class ObscuredTouchBlocker : WindowProtection() {
+    override fun apply(
+        activity: Activity,
+        enabled: Boolean,
+    ): Boolean {
+        activity.window.decorView.filterTouchesWhenObscured = enabled
+        return true
+    }
+}
+
+/** Leaves the app's picture out of the list of recent apps. Needs Android 13. */
+internal class RecentsBlocker(
+    private val sdkInt: Int = Build.VERSION.SDK_INT,
+) : WindowProtection() {
+    override fun apply(
+        activity: Activity,
+        enabled: Boolean,
+    ): Boolean {
+        if (sdkInt < Build.VERSION_CODES.TIRAMISU) return false
+        setPicture(activity, !enabled)
         return true
     }
 
-    @TargetApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-    private fun markSensitive(
-        view: View,
+    @TargetApi(Build.VERSION_CODES.TIRAMISU)
+    private fun setPicture(
+        activity: Activity,
         enabled: Boolean,
-    ) = view.setAccessibilityDataSensitive(
-        if (enabled) View.ACCESSIBILITY_DATA_SENSITIVE_YES else View.ACCESSIBILITY_DATA_SENSITIVE_AUTO,
-    )
+    ) = activity.setRecentsScreenshotEnabled(enabled)
 }
 
 /** Describes a view as one node without text or children. */

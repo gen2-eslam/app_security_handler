@@ -23,6 +23,12 @@
   from the APK or the iOS app itself, and find TrollStore, hidden libraries and
   certificates mounted over those of Android. Code made in memory is no longer enough
   to report `hooks` on iOS.
+* Add `SecurityConfig.threats` to choose the checks, and three optional ones:
+  `untrustedAccessibility`, `biometricsChanged` and `outdatedSystem`.
+* Add optional `SecurityConfig.recheckInterval`, `SecurityGate`, `startReporting`,
+  `copySensitive` and `setAppSwitcherCover`.
+* Add optional `setObscuredTouchBlocking` and `setNativeWindowProtection` for Android.
+* `locationSpoofing` also works on iOS, if the app has the location permission.
 * Add `onSecurityEvent`, one stream with the results of all the checks.
 * Add optional server verification with Play Integrity and App Attest through
   `SecurityConfig.serverVerification`, and `ThreatStatus.source`.

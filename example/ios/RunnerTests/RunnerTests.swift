@@ -393,6 +393,99 @@ final class ThreatDetectorTests: XCTestCase {
   }
 }
 
+final class OptionalFeatureTests: XCTestCase {
+  func testOutdatedSystem() {
+    func check(_ minimum: String?) -> DetectionResult {
+      OutdatedSystemDetector(
+        version: OperatingSystemVersion(majorVersion: 17, minorVersion: 4, patchVersion: 1)
+      ).check(config: minimum.map { ["minimumIosVersion": $0] } ?? [:])
+    }
+    XCTAssertEqual(check(nil), .unknown("notConfigured"))
+    for minimum in ["9", "17", "17.4", "17.4.1"] {
+      XCTAssertEqual(check(minimum).state, .inactive, minimum)
+    }
+    for minimum in ["17.4.2", "17.10", "18"] {
+      XCTAssertEqual(check(minimum).details, ["ios:17.4.1"], minimum)
+    }
+  }
+
+  func testBiometricsStayChangedUntilTheDeviceIsTrusted() {
+    let storage = FakeStorage()
+    var state = BiometricsState.notEnrolled
+    let detector = BiometricsDetector(storage: storage) { state }
+    XCTAssertEqual(detector.check(), .unknown("noBiometrics"))
+    state = .enrolled("a")
+    XCTAssertEqual(detector.check().state, .inactive)
+    state = .unavailable
+    XCTAssertEqual(detector.check().state, .unknown)
+    state = .notEnrolled
+    XCTAssertEqual(detector.check().details, ["removed"])
+    state = .enrolled("b")
+    XCTAssertEqual(detector.check().details, ["changed"])
+
+    let trusted = expectation(description: "trusted")
+    ThreatChecks(detectors: [detector], storage: storage).trustCurrentDevice { trusted.fulfill() }
+    waitForExpectations(timeout: 10)
+    XCTAssertEqual(storage.keychain[.biometrics], "b")
+    XCTAssertEqual(detector.check().state, .inactive)
+  }
+
+  func testLocation() {
+    let check = { origin in LocationSpoofingDetector(readOrigin: { origin }).check() }
+    XCTAssertEqual(check(.real).state, .inactive)
+    XCTAssertEqual(check(.simulated).state, .active)
+    XCTAssertEqual(check(.noPermission).state, .unknown)
+    XCTAssertEqual(check(.noLocation).state, .unknown)
+  }
+
+  func testRealSystemAnswersDoNotCrash() {
+    let answered = expectation(description: "answered")
+    DispatchQueue.global().async {
+      // The test app has no location permission.
+      XCTAssertEqual(LocationSpoofingDetector().check().state, .unknown)
+      _ = BiometricsDetector.systemState()
+      answered.fulfill()
+    }
+    waitForExpectations(timeout: 10)
+  }
+
+  func testCopiedTextExpires() {
+    let pasteboard = UIPasteboard.withUniqueName()
+    defer { UIPasteboard.remove(withName: pasteboard.name) }
+    SensitiveClipboard.copy("secret", clearAfter: 2, to: pasteboard)
+    XCTAssertEqual(pasteboard.string, "secret")
+    let gone = expectation(
+      for: NSPredicate { _, _ in !pasteboard.hasStrings }, evaluatedWith: nil)
+    wait(for: [gone], timeout: 10)
+  }
+
+  func testCoverFollowsTheScene() throws {
+    let scene = try XCTUnwrap(
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    func post(_ name: Notification.Name) {
+      NotificationCenter.default.post(name: name, object: scene)
+    }
+    let cover = AppSwitcherCover()
+    cover.setEnabled(true)
+    XCTAssertTrue(cover.windows.isEmpty)
+    post(UIScene.willDeactivateNotification)
+    post(UIScene.didEnterBackgroundNotification)
+    XCTAssertEqual(cover.windows.count, 1)
+    let window = try XCTUnwrap(cover.windows.first)
+    XCTAssertFalse(window.isHidden)
+    XCTAssertFalse(window.isKeyWindow)
+    post(UIScene.didActivateNotification)
+    XCTAssertTrue(cover.windows.isEmpty)
+    XCTAssertTrue(window.isHidden)
+
+    post(UIScene.willDeactivateNotification)
+    cover.setEnabled(false)
+    XCTAssertTrue(cover.windows.isEmpty)
+    post(UIScene.willDeactivateNotification)
+    XCTAssertTrue(cover.windows.isEmpty)
+  }
+}
+
 private final class FakeStorage: DeviceStorage {
   var keychain: [KeychainItem: String] = [:]
   var file: String?
