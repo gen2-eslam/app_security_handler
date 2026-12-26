@@ -748,6 +748,7 @@ final class FunctionScannerTests: XCTestCase {
       "/private/var/containers/Bundle/Application/1A2B/Runner.app/Runner",
       "/private/preboot/Cryptexes/OS/usr/lib/libobjc.A.dylib",
       "/Developer/usr/lib/libMainThreadChecker.dylib",
+      "/private/var/run/com.apple.security.cryptexd/mnt/iOS/usr/lib/libobjc.A.dylib",
     ] {
       XCTAssertFalse(FunctionScanner.isFromJailbreak(path), path)
     }

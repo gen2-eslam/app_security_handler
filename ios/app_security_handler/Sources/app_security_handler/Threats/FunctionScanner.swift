@@ -94,6 +94,10 @@ enum FunctionScanner {
   /// Where no app and no part of iOS has libraries.
   static func isFromJailbreak(_ path: String) -> Bool {
     let path = path.hasPrefix("/private/") ? String(path.dropFirst("/private".count)) : path
+    #if targetEnvironment(simulator)
+      // Where the Mac keeps the libraries of iOS 27 and later.
+      if path.hasPrefix("/var/run/com.apple.security.cryptexd/") { return false }
+    #endif
     if path.hasPrefix("/var/") { return !path.hasPrefix("/var/containers/Bundle/") }
     if path.hasPrefix("/preboot/") { return !path.hasPrefix("/preboot/Cryptexes/") }
     return [
