@@ -70,4 +70,17 @@ abstract interface class SecurityPlatform {
   Future<bool> isScreenControlBlocked();
 
   Future<bool> isScreenshotBlocked();
+
+  Future<bool> setObscuredTouchBlocking(bool enabled);
+
+  Future<bool> setNativeWindowProtection(bool enabled);
+
+  Future<bool> setAppSwitcherCover(bool enabled);
+
+  /// iOS removes the text itself after [clearAfter].
+  Future<void> copySensitive(String text, Duration clearAfter);
+
+  /// Removes the text of the last [copySensitive], unless something else was
+  /// copied. Returns false if the app may not look now. Always true on iOS.
+  Future<bool> clearSensitive();
 }

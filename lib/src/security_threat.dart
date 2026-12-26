@@ -50,8 +50,8 @@ enum SecurityThreat {
   /// The Wi-Fi is open or uses WEP. Android 12 or later only.
   unsecureWifi,
 
-  /// Another app supplied the last known location. Android only, and only if
-  /// your app already has the location permission.
+  /// An app or a computer supplied the last known location. Only if your app
+  /// already has the location permission.
   locationSpoofing,
 
   /// A tool such as Appium is installed, or a test drives the app. Android only.
@@ -63,6 +63,42 @@ enum SecurityThreat {
   /// It downloads Google's list of revoked keys at most once a day, and is
   /// unknown without it.
   bootloader,
+
+  /// An accessibility service is on that is not part of the system, not from
+  /// Google Play or a store given to `configure`, and not in
+  /// `trustedAccessibilityApps`. Malware uses such services to read the screen
+  /// and tap for the user. Android only. Not in [standard].
+  untrustedAccessibility,
+
+  /// A fingerprint or face was added, or all of them were removed, since the
+  /// first check. It stays detected until you call `trustCurrentDevice`. Not in
+  /// [standard].
+  biometricsChanged,
+
+  /// The system or its security update is older than the minimum given to
+  /// `configure`, and unknown without one. Not in [standard].
+  outdatedSystem;
+
+  /// The checks that run when `SecurityConfig.threats` is not set.
+  static const Set<SecurityThreat> standard = {
+    root,
+    hooks,
+    debugger,
+    emulator,
+    appIntegrity,
+    unofficialStore,
+    secureHardwareMissing,
+    deviceBinding,
+    deviceIdChanged,
+    timeSpoofing,
+    adb,
+    obfuscationIssues,
+    multiInstance,
+    unsecureWifi,
+    locationSpoofing,
+    automation,
+    bootloader,
+  };
 }
 
 /// Whether a [SecurityThreat] was found.

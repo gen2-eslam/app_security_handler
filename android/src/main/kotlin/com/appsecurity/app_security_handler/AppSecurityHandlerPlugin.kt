@@ -2,10 +2,12 @@ package com.appsecurity.app_security_handler
 
 import android.app.Activity
 import android.app.KeyguardManager
+import android.content.ClipboardManager
 import android.content.Context
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import com.appsecurity.app_security_handler.calls.OngoingCallDetector
+import com.appsecurity.app_security_handler.clipboard.SensitiveClipboard
 import com.appsecurity.app_security_handler.detectors.DevModeDetector
 import com.appsecurity.app_security_handler.detectors.ObservableThreatDetector
 import com.appsecurity.app_security_handler.detectors.PasscodeDetector
@@ -15,8 +17,12 @@ import com.appsecurity.app_security_handler.integrity.PlayIntegrity
 import com.appsecurity.app_security_handler.recording.ScreenRecordingDetector
 import com.appsecurity.app_security_handler.screenshots.ScreenshotBlocker
 import com.appsecurity.app_security_handler.screenshots.ScreenshotDetector
+import com.appsecurity.app_security_handler.windows.NativeWindowProtection
+import com.appsecurity.app_security_handler.windows.ObscuredTouchBlocker
 import com.appsecurity.app_security_handler.windows.OverlayBlocker
+import com.appsecurity.app_security_handler.windows.RecentsBlocker
 import com.appsecurity.app_security_handler.windows.ScreenControlBlocker
+import com.appsecurity.app_security_handler.windows.WindowBlocks
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -43,6 +49,19 @@ class AppSecurityHandlerPlugin :
     private lateinit var callDetector: OngoingCallDetector
     private val overlayBlocker = OverlayBlocker()
     private val screenControlBlocker = ScreenControlBlocker()
+    private val obscuredTouchBlocker = ObscuredTouchBlocker()
+    private val recentsBlocker = RecentsBlocker()
+    private val nativeWindows =
+        NativeWindowProtection(
+            readBlocks = {
+                WindowBlocks(
+                    screenshots = screenshotBlocker.isActive,
+                    screenControl = screenControlBlocker.isActive,
+                    obscuredTouches = obscuredTouchBlocker.isActive,
+                )
+            },
+        )
+    private lateinit var clipboard: SensitiveClipboard
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         val connectivityManager =
@@ -80,6 +99,11 @@ class AppSecurityHandlerPlugin :
 
         // Register new threat checks in ThreatChecks.
         threatChannel = ThreatChannel(binding.applicationContext)
+        clipboard =
+            SensitiveClipboard(
+                binding.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE)
+                    as ClipboardManager,
+            )
         playIntegrity = PlayIntegrity.create(binding.applicationContext)
         callDetector =
             OngoingCallDetector(
@@ -95,6 +119,7 @@ class AppSecurityHandlerPlugin :
     ) {
         if (call.method == "setScreenshotBlocking") {
             screenshotBlocker.setEnabled(call.argument<Boolean>("enabled") == true)
+            nativeWindows.update()
             result.success(true)
             return
         }
@@ -103,9 +128,22 @@ class AppSecurityHandlerPlugin :
             result.success(false)
             return
         }
+        if (call.method == "copySensitive") {
+            clipboard.copy(call.argument<String>("text")!!)
+            result.success(null)
+            return
+        }
         when (call.method) {
+            "setObscuredTouchBlocking" ->
+                obscuredTouchBlocker.setEnabled(call.arguments == true)
+                    .also { nativeWindows.update() }
+            "setNativeWindowProtection" -> nativeWindows.setEnabled(call.arguments == true)
+            "setAppSwitcherCover" -> recentsBlocker.setEnabled(call.arguments == true)
+            "clearSensitive" -> clipboard.clear()
             "setOverlayBlocking" -> overlayBlocker.setEnabled(call.arguments == true)
-            "setScreenControlBlocking" -> screenControlBlocker.setEnabled(call.arguments == true)
+            "setScreenControlBlocking" ->
+                screenControlBlocker.setEnabled(call.arguments == true)
+                    .also { nativeWindows.update() }
             "isOverlayBlocked" -> overlayBlocker.isActive
             "isScreenControlBlocked" -> screenControlBlocker.isActive
             "isScreenshotBlocked" -> screenshotBlocker.isActive
@@ -159,6 +197,10 @@ class AppSecurityHandlerPlugin :
         screenRecordingDetector.setActivity(activity)
         overlayBlocker.setActivity(activity)
         screenControlBlocker.setActivity(activity)
+        obscuredTouchBlocker.setActivity(activity)
+        recentsBlocker.setActivity(activity)
+        // Last, because it copies what the others did.
+        nativeWindows.setActivity(activity)
     }
 
     private class DetectorStreamHandler(

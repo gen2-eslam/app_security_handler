@@ -1,0 +1,361 @@
+import 'dart:async';
+
+import 'package:app_security_handler/app_security_handler.dart';
+import 'package:app_security_handler/src/platform/method_channel_security.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  final messenger = binding.defaultBinaryMessenger;
+  const channel = MethodChannel('app_security_handler');
+
+  late AppSecurityHandler handler;
+  late List<MethodCall> calls;
+  late Map<String, String> states;
+  late Object? Function(MethodCall call) answer;
+
+  setUp(() {
+    handler = AppSecurityHandler.withPlatform(MethodChannelSecurity());
+    calls = [];
+    states = {};
+    answer = (_) => true;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      if (call.method != 'checkThreat') return answer(call);
+      final id = (call.arguments as Map)['id'];
+      return {'state': states[id] ?? 'inactive', 'details': <String>[]};
+    });
+  });
+
+  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  int checksOf(String id) => calls
+      .where((c) => c.method == 'checkThreat' && c.arguments['id'] == id)
+      .length;
+
+  void leave() => [
+    AppLifecycleState.inactive,
+    AppLifecycleState.hidden,
+    AppLifecycleState.paused,
+  ].forEach(binding.handleAppLifecycleStateChanged);
+
+  void comeBack() => [
+    AppLifecycleState.hidden,
+    AppLifecycleState.inactive,
+    AppLifecycleState.resumed,
+  ].forEach(binding.handleAppLifecycleStateChanged);
+
+  group('SecurityConfig', () {
+    test('the optional checks do not run until they are chosen', () async {
+      final standard = await handler.checkAllThreats();
+      const optional = {
+        SecurityThreat.untrustedAccessibility,
+        SecurityThreat.biometricsChanged,
+        SecurityThreat.outdatedSystem,
+      };
+      expect(standard.keys.toSet().intersection(optional), isEmpty);
+      expect({...standard.keys, ...optional}, SecurityThreat.values.toSet());
+
+      handler.configure(
+        SecurityConfig(threats: {SecurityThreat.root, ...optional}),
+      );
+      final chosen = await handler.checkAllThreats();
+      expect(chosen.keys, {SecurityThreat.root, ...optional});
+    });
+
+    test('refuses a version or an interval that cannot work', () {
+      for (final version in ['', '17.', 'iOS 17', '1.2.3.4']) {
+        expect(
+          () => SecurityConfig(minimumIosVersion: version),
+          throwsArgumentError,
+        );
+      }
+      SecurityConfig(minimumIosVersion: '17.4.1');
+      expect(
+        () => SecurityConfig(recheckInterval: Duration.zero),
+        throwsArgumentError,
+      );
+    });
+  });
+
+  group('recheckInterval', () {
+    testWidgets('never repeats by default', (tester) async {
+      final subscription = handler
+          .onThreat(SecurityThreat.hooks)
+          .listen((_) {});
+      await tester.pump(const Duration(hours: 1));
+      expect(checksOf('hooks'), 1);
+      unawaited(subscription.cancel());
+    });
+
+    testWidgets('repeats only in the foreground and while someone listens', (
+      tester,
+    ) async {
+      handler.configure(
+        SecurityConfig(recheckInterval: const Duration(seconds: 10)),
+      );
+      final seen = <ThreatState>[];
+      final subscriptions = [
+        handler.onThreat(SecurityThreat.hooks).listen((s) => seen.add(s.state)),
+        handler.onThreat(SecurityThreat.bootloader).listen((_) {}),
+      ];
+      await tester.pump();
+      states['hooks'] = 'active';
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pump();
+      expect(seen, [ThreatState.notDetected, ThreatState.detected]);
+      expect(checksOf('bootloader'), 1);
+
+      leave();
+      final before = checksOf('hooks');
+      await tester.pump(const Duration(minutes: 1));
+      expect(checksOf('hooks'), before);
+      comeBack();
+      await tester.pump(const Duration(seconds: 10));
+      expect(checksOf('hooks'), before + 2);
+
+      for (final each in subscriptions) {
+        unawaited(each.cancel());
+      }
+      final last = checksOf('hooks');
+      await tester.pump(const Duration(minutes: 1));
+      expect(checksOf('hooks'), last);
+    });
+  });
+
+  group('copySensitive', () {
+    int clears() => calls.where((c) => c.method == 'clearSensitive').length;
+
+    testWidgets('removes only the newest text, on time', (tester) async {
+      await handler.copySensitive(
+        'one',
+        clearAfter: const Duration(seconds: 5),
+      );
+      await tester.pump(const Duration(seconds: 3));
+      await handler.copySensitive(
+        'two',
+        clearAfter: const Duration(seconds: 5),
+      );
+      expect(calls.last.arguments, {'text': 'two', 'clearAfterMs': 5000});
+      await tester.pump(const Duration(seconds: 4));
+      expect(clears(), 0);
+      await tester.pump(const Duration(seconds: 1));
+      expect(clears(), 1);
+      await tester.pump(const Duration(minutes: 5));
+      expect(clears(), 1);
+    });
+
+    testWidgets('waits for the app when Android does not let it look', (
+      tester,
+    ) async {
+      answer = (call) => call.method != 'clearSensitive';
+      await handler.copySensitive('x', clearAfter: const Duration(seconds: 5));
+      leave();
+      await tester.pump(const Duration(seconds: 5));
+      expect(clears(), 1);
+      answer = (_) => true;
+      comeBack();
+      await tester.pump();
+      expect(clears(), 2);
+      leave();
+      comeBack();
+      await tester.pump();
+      expect(clears(), 2);
+    });
+
+    test('refuses a time that is not positive', () {
+      expect(
+        handler.copySensitive('x', clearAfter: Duration.zero),
+        throwsArgumentError,
+      );
+      expect(calls, isEmpty);
+    });
+  });
+
+  group('blocks', () {
+    test('ask the platform', () async {
+      expect(await handler.setObscuredTouchBlocking(enabled: true), isTrue);
+      expect(await handler.setNativeWindowProtection(enabled: true), isTrue);
+      expect(await handler.setAppSwitcherCover(enabled: true), isTrue);
+      expect(calls.map((c) => c.method), [
+        'setObscuredTouchBlocking',
+        'setNativeWindowProtection',
+        'setAppSwitcherCover',
+      ]);
+    });
+
+    test('that only Android has are false on iOS', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final answers = [
+        await handler.setObscuredTouchBlocking(enabled: true),
+        await handler.setNativeWindowProtection(enabled: true),
+      ];
+      debugDefaultTargetPlatformOverride = null;
+      expect(answers, [false, false]);
+      expect(calls, isEmpty);
+    });
+  });
+
+  group('SecurityReporting', () {
+    ThreatEvent event(SecurityThreat threat, ThreatState state) =>
+        ThreatEvent(threat, ThreatStatus(state, details: const ['app:com.x']));
+    final root = event(SecurityThreat.root, ThreatState.detected);
+
+    testWidgets('sends what was detected, together and without details', (
+      tester,
+    ) async {
+      final sent = <List<SecurityReport>>[];
+      final reporting = SecurityReporting(
+        Stream.fromIterable([
+          root,
+          event(SecurityThreat.adb, ThreatState.notDetected),
+          event(SecurityThreat.hooks, ThreatState.detected),
+        ]),
+        SecurityReporter(send: (reports) async => sent.add(reports)),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      expect(sent.single.map((r) => r.name), ['root', 'hooks']);
+      expect(sent.single.first.toJson().keys, {
+        'id',
+        'time',
+        'name',
+        'state',
+        'details',
+      });
+      expect(sent.single.first.details, isEmpty);
+      expect(sent.single.first.id, isNot(sent.single.last.id));
+      await tester.pump(const Duration(hours: 1));
+      expect(sent, hasLength(1));
+      unawaited(reporting.stop());
+    });
+
+    testWidgets('sends the same report again after a failure', (tester) async {
+      final ids = <String>[];
+      final failures = <Object>[];
+      final reporting = SecurityReporting(
+        Stream.value(root),
+        SecurityReporter(
+          includeDetails: true,
+          send: (reports) async {
+            expectSync(reports.single.details, ['app:com.x']);
+            ids.add(reports.single.id);
+            if (ids.length < 3) throw StateError('offline');
+          },
+          onFailure: failures.add,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(ids, hasLength(1));
+      await tester.pump(const Duration(seconds: 5));
+      expect(ids, hasLength(2));
+      await tester.pump(const Duration(seconds: 30));
+      expect(ids, hasLength(3));
+      expect(ids.toSet(), hasLength(1));
+      expect(failures, hasLength(2));
+      await tester.pump(const Duration(hours: 1));
+      expect(ids, hasLength(3));
+      unawaited(reporting.stop());
+    });
+
+    testWidgets('drops the oldest when full, and everything on stop', (
+      tester,
+    ) async {
+      final sent = <String>[];
+      SecurityReporting start() => SecurityReporting(
+        Stream.fromIterable([
+          root,
+          event(SecurityThreat.hooks, ThreatState.detected),
+        ]),
+        SecurityReporter(
+          maxQueued: 1,
+          send: (reports) async => sent.addAll(reports.map((r) => r.name)),
+        ),
+      );
+      final first = start();
+      await tester.pump(const Duration(seconds: 2));
+      expect(sent, ['hooks']);
+      unawaited(first.stop());
+
+      final second = start();
+      await tester.pump(const Duration(seconds: 1));
+      unawaited(second.stop());
+      await tester.pump(const Duration(hours: 1));
+      expect(sent, ['hooks']);
+    });
+  });
+
+  group('SecurityGate', () {
+    testWidgets(
+      'hides the app while a threat is detected, and keeps its state',
+      (tester) async {
+        final locked = <Set<SecurityThreat>>[];
+        var starts = 0;
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: SecurityGate(
+              security: handler,
+              lockOn: const {SecurityThreat.root},
+              lockedBuilder: (_, threats) =>
+                  Text('locked ${threats.single.name}'),
+              onLocked: locked.add,
+              child: _Counter(onStart: () => starts++),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('app'), findsOneWidget);
+        // It runs only the checks it needs.
+        expect(calls, hasLength(1));
+
+        Future<void> returnWith(String state) async {
+          states['root'] = state;
+          leave();
+          comeBack();
+          await tester.pump();
+          await tester.pump();
+        }
+
+        await returnWith('active');
+        expect(find.text('app'), findsNothing);
+        expect(find.text('locked root'), findsOneWidget);
+        expect(locked, [
+          {SecurityThreat.root},
+        ]);
+
+        await returnWith('unknown');
+        expect(find.text('locked root'), findsOneWidget);
+
+        await returnWith('inactive');
+        expect(find.text('app'), findsOneWidget);
+        expect(find.text('locked root'), findsNothing);
+        expect(starts, 1);
+        expect(locked, hasLength(1));
+      },
+    );
+  });
+}
+
+class _Counter extends StatefulWidget {
+  const _Counter({required this.onStart});
+
+  final VoidCallback onStart;
+
+  @override
+  State<_Counter> createState() => _CounterState();
+}
+
+class _CounterState extends State<_Counter> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onStart();
+  }
+
+  @override
+  Widget build(BuildContext context) => const Text('app');
+}

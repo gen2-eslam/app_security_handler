@@ -7,6 +7,7 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
   private let detectors: [String: ThreatDetector]
   private let screenRecordingCover = ScreenRecordingCover()
   private let secureFieldBlocker = SecureFieldBlocker()
+  private let appSwitcherCover = AppSwitcherCover()
   private let threats = ThreatChecks()
   @MainActor private lazy var appAttest = AppAttest()
 
@@ -53,6 +54,20 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
     if call.method == "setScreenRecordingCover" {
       screenRecordingCover.setEnabled(call.arguments as? Bool == true)
       result(true)
+      return
+    }
+    if call.method == "setAppSwitcherCover" {
+      let isEnabled = call.arguments as? Bool == true
+      appSwitcherCover.setEnabled(isEnabled)
+      result(isEnabled)
+      return
+    }
+    if call.method == "copySensitive" {
+      let arguments = call.arguments as? [String: Any]
+      let milliseconds = arguments?["clearAfterMs"] as? Int ?? 0
+      SensitiveClipboard.copy(
+        arguments?["text"] as? String ?? "", clearAfter: Double(milliseconds) / 1000)
+      result(nil)
       return
     }
     if call.method == "check", call.arguments as? String == "devMode" {
@@ -114,6 +129,7 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
   public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
     screenRecordingCover.setEnabled(false)
     _ = secureFieldBlocker.setEnabled(false)
+    appSwitcherCover.setEnabled(false)
   }
 }
 

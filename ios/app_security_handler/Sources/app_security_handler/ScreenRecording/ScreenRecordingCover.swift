@@ -36,20 +36,21 @@ final class ScreenRecordingCover {
     // The keyboard stays above every window of the app, so close it.
     scenes.flatMap(\.windows).forEach { $0.endEditing(true) }
     for scene in scenes where !windows.contains(where: { $0.windowScene === scene }) {
-      windows.append(makeWindow(for: scene))
+      windows.append(makeCoverWindow(for: scene))
     }
   }
+}
 
-  private func makeWindow(for scene: UIWindowScene) -> UIWindow {
-    let window = UIWindow(windowScene: scene)
-    window.rootViewController = CoverViewController(
-      covered: scene.windows.first { $0.isKeyWindow }?.rootViewController)
-    // Above alerts.
-    window.windowLevel = UIWindow.Level(rawValue: .greatestFiniteMagnitude)
-    // Not makeKeyAndVisible: the app must keep its key window.
-    window.isHidden = false
-    return window
-  }
+/// A black window above everything the app shows.
+func makeCoverWindow(for scene: UIWindowScene) -> UIWindow {
+  let window = UIWindow(windowScene: scene)
+  window.rootViewController = CoverViewController(
+    covered: scene.windows.first { $0.isKeyWindow }?.rootViewController)
+  // Above alerts.
+  window.windowLevel = UIWindow.Level(rawValue: .greatestFiniteMagnitude)
+  // Not makeKeyAndVisible: the app must keep its key window.
+  window.isHidden = false
+  return window
 }
 
 private final class CoverViewController: UIViewController {

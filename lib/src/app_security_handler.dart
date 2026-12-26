@@ -15,7 +15,9 @@ import 'screenshot_event.dart';
 import 'screenshot_monitor.dart';
 import 'security_config.dart';
 import 'security_event.dart';
+import 'security_reporter.dart';
 import 'security_threat.dart';
+import 'sensitive_clipboard.dart';
 import 'status_monitor.dart';
 import 'threat_checker.dart';
 import 'vpn_status.dart';
@@ -43,6 +45,7 @@ class AppSecurityHandler {
   late final _screenshotMonitor = ScreenshotMonitor(_platform);
   late final _screenRecordingMonitor = ScreenRecordingMonitor(_platform);
   late final _threats = ThreatChecker(_platform);
+  late final _clipboard = SensitiveClipboard(_platform);
 
   /// Checks once whether a VPN is running.
   ///
@@ -194,8 +197,8 @@ class AppSecurityHandler {
   Future<ThreatStatus> checkThreat(SecurityThreat threat) =>
       _threats.check(threat);
 
-  /// Checks once for every [SecurityThreat]. It completes when all the checks
-  /// have finished.
+  /// Checks once for every threat in `SecurityConfig.threats`, by default
+  /// [SecurityThreat.standard]. It completes when all the checks have finished.
   ///
   /// VPN, passcode, developer mode and screen capture have their own methods.
   Future<Map<SecurityThreat, ThreatStatus>> checkAllThreats() =>
@@ -204,23 +207,29 @@ class AppSecurityHandler {
   /// Emits the current status of [threat] to the first listener, then every
   /// change.
   ///
-  /// It checks again each time the app returns from the background, and not in
-  /// between: call [checkThreat] before a sensitive action. The same status is
-  /// never emitted twice in a row.
+  /// It checks again each time the app returns from the background, and in
+  /// between only with `SecurityConfig.recheckInterval`: call [checkThreat]
+  /// before a sensitive action. The same status is never emitted twice in a row.
   ///
   /// This is a broadcast stream, so a listener that joins later only gets the
   /// next change.
   Stream<ThreatStatus> onThreat(SecurityThreat threat) =>
       _threats.monitor(threat).stream;
 
-  /// Emits the results of all the checks in one stream: every [SecurityThreat],
-  /// VPN, passcode, developer mode, screenshots, screen recording and, on
+  /// Like [onThreat], but a later listener also gets the current status.
+  @internal
+  Stream<ThreatStatus> onThreatWithCurrent(SecurityThreat threat) =>
+      _threats.monitor(threat).streamWithCurrent;
+
+  /// Emits the results of all the checks in one stream: every threat in
+  /// `SecurityConfig.threats`, VPN, passcode, developer mode, screenshots, screen recording and, on
   /// Android, calls.
   ///
   /// Every new listener gets the current results first, one by one as the checks
   /// finish, and then each change. The checks run again each time the app
-  /// returns from the background, and not in between: call [checkThreat] before
-  /// a sensitive action. Call [configure] before you listen.
+  /// returns from the background, and in between only with
+  /// `SecurityConfig.recheckInterval`: call [checkThreat] before a sensitive
+  /// action. Call [configure] before you listen.
   ///
   /// While someone listens, Android 14 and later tell the user about each
   /// screenshot that the app detected it.
@@ -229,7 +238,7 @@ class AppSecurityHandler {
   /// it is an uncaught error. Everything stops when the last listener cancels.
   late final Stream<SecurityEvent> onSecurityEvent = Stream.multi((controller) {
     final sources = <Stream<SecurityEvent>>[
-      for (final threat in SecurityThreat.values)
+      for (final threat in _threats.enabled)
         _threats
             .monitor(threat)
             .streamWithCurrent
@@ -250,10 +259,19 @@ class AppSecurityHandler {
         Future.wait([for (final each in subscriptions) each.cancel()]);
   }, isBroadcast: true);
 
-  /// Accepts this device and this installation from now on.
+  /// Sends the results of the checks to your server until you call
+  /// [SecurityReporting.stop].
   ///
-  /// [SecurityThreat.deviceBinding] and [SecurityThreat.deviceIdChanged] stay
-  /// detected until you call it. Do so after the user has signed in again.
+  /// Optional: without it, nothing is sent. It listens to [onSecurityEvent], so
+  /// call [configure] first.
+  SecurityReporting startReporting(SecurityReporter reporter) =>
+      SecurityReporting(onSecurityEvent, reporter);
+
+  /// Accepts this device, this installation and the current fingerprints and
+  /// faces from now on.
+  ///
+  /// [SecurityThreat.deviceBinding], [SecurityThreat.deviceIdChanged] and
+  /// [SecurityThreat.biometricsChanged] stay detected until you call it. Do so after the user has signed in again.
   Future<void> trustCurrentDevice() => _platform.trustCurrentDevice();
 
   /// Compares the installed apps with [rules]. Android only.
@@ -304,6 +322,58 @@ class AppSecurityHandler {
       _platform.setScreenControlBlocking(enabled);
 
   Future<bool> isScreenControlBlocked() => _platform.isScreenControlBlocked();
+
+  /// Ignores touches that pass through a window of another app, or accepts them
+  /// again.
+  ///
+  /// It works on every Android version, unlike [setOverlayBlocking]. The other
+  /// window stays visible, and a window that only covers another part of the
+  /// screen does not matter. Apps such as screen filters can make your app stop
+  /// answering, so turn it on only for sensitive screens.
+  ///
+  /// Returns whether it is on now. Always false on iOS, where apps cannot draw
+  /// over each other.
+  Future<bool> setObscuredTouchBlocking({required bool enabled}) =>
+      _platform.setObscuredTouchBlocking(enabled);
+
+  /// Extends the blocks that are on to the app's other native windows, such as
+  /// dialogs and activities of other plugins, or stops doing so.
+  ///
+  /// It covers [setScreenshotBlocking], [setScreenControlBlocking] and
+  /// [setObscuredTouchBlocking], which otherwise protect only the Flutter
+  /// activity. Dialogs made with Flutter are inside it already. A window is
+  /// protected just after it takes the focus, so it is open for a moment, and
+  /// popups that never take the focus are not covered.
+  ///
+  /// Returns whether it is on now. That needs Android 10. Always false on iOS.
+  Future<bool> setNativeWindowProtection({required bool enabled}) =>
+      _platform.setNativeWindowProtection(enabled);
+
+  /// Hides the app's content in the app switcher, or shows it again.
+  ///
+  /// On iOS a black window covers the app whenever it is not active. That also
+  /// happens behind system dialogs, Control Center and Face ID. On Android 13
+  /// and later the system leaves the picture out.
+  ///
+  /// Returns whether it is on now. It is false on older Android versions, where
+  /// [setScreenshotBlocking] hides the picture too.
+  Future<bool> setAppSwitcherCover({required bool enabled}) =>
+      _platform.setAppSwitcherCover(enabled);
+
+  /// Copies [text], such as a password, and removes it again after
+  /// [clearAfter].
+  ///
+  /// Android 13 and later hide it in the preview. iOS does not share it with the
+  /// user's other devices, and removes it on time even if the app is closed. On
+  /// Android the app has to be open for that, or it is removed when the user
+  /// returns. Something else that was copied meanwhile is not removed. Keyboards
+  /// can keep their own history.
+  ///
+  /// Throws an [ArgumentError] if [clearAfter] is not positive.
+  Future<void> copySensitive(
+    String text, {
+    Duration clearAfter = const Duration(minutes: 1),
+  }) => _clipboard.copy(text, clearAfter);
 
   /// Whether screenshots of the app are blocked now. See
   /// [setScreenshotBlocking].

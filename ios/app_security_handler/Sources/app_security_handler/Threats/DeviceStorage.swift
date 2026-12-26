@@ -12,6 +12,7 @@ enum KeychainAnswer: Equatable {
 enum KeychainItem: String, CaseIterable {
   case device
   case vendorId
+  case biometrics
 }
 
 /// Where the device checks remember what they saw. Tests replace it.

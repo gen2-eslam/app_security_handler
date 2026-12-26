@@ -11,17 +11,22 @@ class StatusMonitor<T extends Object> {
   /// [nativeEvents] must report the current status first. Without it, the
   /// monitor runs [check] when the first listener joins.
   ///
+  /// [interval] is read when the monitor starts and each time the app resumes. In
+  /// between, the check repeats that often, or never if it is null.
+  ///
   /// [isSame] decides what counts as a repeat, by default equality.
   StatusMonitor({
     required this._check,
     Stream<T> Function()? nativeEvents,
     bool Function(T a, T b)? isSame,
+    this._interval,
   }) : _openNativeEvents = nativeEvents,
        _isSame = isSame ?? ((a, b) => a == b);
 
   final Future<T> Function() _check;
   final Stream<T> Function()? _openNativeEvents;
   final bool Function(T a, T b) _isSame;
+  final Duration? Function()? _interval;
 
   late final _controller = StreamController<T>.broadcast(
     onListen: _start,
@@ -29,6 +34,8 @@ class StatusMonitor<T extends Object> {
   );
   StreamSubscription<T>? _nativeEvents;
   AppLifecycleListener? _lifecycle;
+  Timer? _timer;
+  int _running = 0;
   T? _last;
 
   /// Grows with every check and native event, so that a slow check cannot
@@ -50,7 +57,14 @@ class StatusMonitor<T extends Object> {
   }, isBroadcast: true);
 
   void _start() {
-    _lifecycle = AppLifecycleListener(onResume: _recheck);
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        _recheck();
+        _startTimer();
+      },
+      onHide: _stopTimer,
+    );
+    _startTimer();
     final openNativeEvents = _openNativeEvents;
     if (openNativeEvents == null) {
       _recheck();
@@ -62,7 +76,23 @@ class StatusMonitor<T extends Object> {
     }
   }
 
+  void _startTimer() {
+    _stopTimer();
+    final interval = _interval?.call();
+    if (interval == null) return;
+    // A check that takes longer than the interval must be able to finish.
+    _timer = Timer.periodic(interval, (_) {
+      if (_running == 0) _recheck();
+    });
+  }
+
+  void _stopTimer() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
   Future<void> _stop() async {
+    _stopTimer();
     _lifecycle?.dispose();
     _lifecycle = null;
     _latest++;
@@ -74,6 +104,7 @@ class StatusMonitor<T extends Object> {
 
   Future<void> _recheck() async {
     final current = ++_latest;
+    _running++;
     try {
       final status = await _check();
       if (current == _latest) _report(status);
@@ -81,6 +112,8 @@ class StatusMonitor<T extends Object> {
       if (current == _latest) {
         _controller.addError(error, stackTrace);
       }
+    } finally {
+      _running--;
     }
   }
 
