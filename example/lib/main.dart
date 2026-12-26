@@ -32,10 +32,12 @@ class _SecurityPageState extends State<SecurityPage> {
   int _screenshotCount = 0;
   bool _blocking = false;
   bool _covering = false;
+  Map<SecurityThreat, ThreatStatus> _threats = const {};
 
   @override
   void initState() {
     super.initState();
+    _check();
     _screenshotEvents = _security.onScreenshot.listen(
       (event) => setState(() {
         _screenshots = switch (event) {
@@ -68,7 +70,12 @@ class _SecurityPageState extends State<SecurityPage> {
 
   Future<void> _check() async {
     final status = await _security.checkVpn();
-    if (mounted) setState(() => _checked = status);
+    final threats = await _security.checkAllThreats();
+    if (!mounted) return;
+    setState(() {
+      _checked = status;
+      _threats = threats;
+    });
   }
 
   @override
@@ -117,11 +124,18 @@ class _SecurityPageState extends State<SecurityPage> {
             value: _covering,
             onChanged: _setCovering,
           ),
+          for (final MapEntry(key: threat, value: status) in _threats.entries)
+            ListTile(
+              title: Text('${threat.name}: ${status.state.name}'),
+              subtitle: status.details.isEmpty
+                  ? null
+                  : Text(status.details.join(', ')),
+            ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _check,
-        label: const Text('Check VPN now'),
+        label: const Text('Check now'),
       ),
     );
   }

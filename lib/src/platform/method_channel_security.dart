@@ -1,9 +1,14 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../call_state.dart';
 import '../dev_mode_status.dart';
+import '../malware_scan.dart';
 import '../passcode_status.dart';
 import '../screen_recording_status.dart';
 import '../screenshot_event.dart';
+import '../security_config.dart';
+import '../security_threat.dart';
 import '../vpn_status.dart';
 import 'security_platform.dart';
 
@@ -17,6 +22,7 @@ class MethodChannelSecurity implements SecurityPlatform {
   static const _screenRecordingEvents = EventChannel(
     'app_security_handler/screenRecording',
   );
+  static const _callEvents = EventChannel('app_security_handler/ongoingCall');
 
   @override
   Future<VpnStatus> checkVpn() async {
@@ -83,4 +89,84 @@ class MethodChannelSecurity implements SecurityPlatform {
   Future<bool> setScreenRecordingCover(bool enabled) async =>
       await _methods.invokeMethod<bool>('setScreenRecordingCover', enabled) ??
       false;
+
+  @override
+  Future<ThreatStatus> checkThreat(
+    SecurityThreat threat,
+    SecurityConfig config,
+  ) async {
+    try {
+      return ThreatStatus.fromMap(
+        await _methods.invokeMapMethod<Object?, Object?>('checkThreat', {
+          'id': threat.name,
+          'config': config.toMap(),
+        }),
+      );
+    } on PlatformException {
+      return const ThreatStatus(ThreatState.unknown);
+    }
+  }
+
+  @override
+  Future<void> trustCurrentDevice() =>
+      _methods.invokeMethod<void>('trustCurrentDevice');
+
+  // The rest is only on Android.
+
+  static bool get _isAndroid => defaultTargetPlatform == TargetPlatform.android;
+
+  static void _requireAndroid(String name) {
+    if (!_isAndroid) throw UnsupportedError('$name only works on Android');
+  }
+
+  Future<bool> _askAndroid(String method, [Object? arguments]) async =>
+      _isAndroid &&
+      (await _methods.invokeMethod<bool>(method, arguments) ?? false);
+
+  @override
+  Future<MalwareScan> scanForMalware(MalwareRules rules) async {
+    _requireAndroid('scanForMalware');
+    final map = await _methods.invokeMapMethod<Object?, Object?>(
+      'scanForMalware',
+      rules.toMap(),
+    );
+    return MalwareScan.fromMap(map!);
+  }
+
+  @override
+  Future<Uint8List?> appIcon(String packageName) async {
+    _requireAndroid('appIcon');
+    return _methods.invokeMethod<Uint8List>('appIcon', packageName);
+  }
+
+  @override
+  late final Stream<CallState> onOngoingCall = _isAndroid
+      ? _callEvents.receiveBroadcastStream().map(
+          (event) => CallState.values.byName(event as String),
+        )
+      : Stream.multi((controller) {
+          controller.addError(
+            UnsupportedError('onOngoingCall only works on Android'),
+          );
+          controller.closeSync();
+        }, isBroadcast: true);
+
+  @override
+  Future<bool> setOverlayBlocking(bool enabled) =>
+      _askAndroid('setOverlayBlocking', enabled);
+
+  @override
+  Future<bool> setScreenControlBlocking(bool enabled) =>
+      _askAndroid('setScreenControlBlocking', enabled);
+
+  @override
+  Future<bool> isOverlayBlocked() => _askAndroid('isOverlayBlocked');
+
+  @override
+  Future<bool> isScreenControlBlocked() =>
+      _askAndroid('isScreenControlBlocked');
+
+  @override
+  Future<bool> isScreenshotBlocked() async =>
+      await _methods.invokeMethod<bool>('isScreenshotBlocked') ?? false;
 }

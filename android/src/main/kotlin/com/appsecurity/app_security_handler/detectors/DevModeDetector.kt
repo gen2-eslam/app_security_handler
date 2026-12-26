@@ -1,6 +1,7 @@
 package com.appsecurity.app_security_handler.detectors
 
 import android.content.ContentResolver
+import android.os.Build
 import android.provider.Settings
 
 /**
@@ -11,6 +12,7 @@ import android.provider.Settings
  */
 internal class DevModeDetector(
     private val contentResolver: ContentResolver,
+    private val sdkInt: Int = Build.VERSION.SDK_INT,
 ) : ThreatDetector {
     override val id = "devMode"
 
@@ -24,7 +26,14 @@ internal class DevModeDetector(
                     Settings.Global.DEVELOPMENT_SETTINGS_ENABLED,
                     0,
                 )
-            DetectionResult(if (enabled != 0) DetectionState.ACTIVE else DetectionState.INACTIVE)
+            DetectionResult(
+                when {
+                    enabled != 0 -> DetectionState.ACTIVE
+                    // Android 17 can answer 0 to every app, so there it does not mean off.
+                    sdkInt >= 37 -> DetectionState.UNKNOWN
+                    else -> DetectionState.INACTIVE
+                },
+            )
         } catch (_: RuntimeException) {
             DetectionResult(DetectionState.UNKNOWN)
         }

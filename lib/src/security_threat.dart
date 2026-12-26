@@ -1,0 +1,117 @@
+import 'package:flutter/foundation.dart';
+
+/// A sign that the device or the app is not safe.
+enum SecurityThreat {
+  /// The device is rooted or jailbroken.
+  root,
+
+  /// A hooking framework such as Frida or LSPosed is inside the app.
+  hooks,
+
+  /// A debugger is attached. On Android, also that the app allows one, so debug
+  /// builds are always reported.
+  debugger,
+
+  /// The app runs in an emulator or the iOS Simulator.
+  emulator,
+
+  /// The app does not have the name or signature given to `configure`. It is
+  /// unknown until you configure it.
+  appIntegrity,
+
+  /// The app was not installed from Google Play, a store given to `configure`,
+  /// the App Store or TestFlight.
+  unofficialStore,
+
+  /// The device keeps keys in software instead of secure hardware.
+  secureHardwareMissing,
+
+  /// The app's data came from another device, for example from a backup.
+  deviceBinding,
+
+  /// The app was removed and installed again. iOS only.
+  deviceIdChanged,
+
+  /// The device's clock is more than five minutes wrong. On iOS, and on Android
+  /// 12 or older, it needs `trustedTime` in `configure`.
+  timeSpoofing,
+
+  /// USB or wireless debugging is on. Android only.
+  adb,
+
+  /// The app was built without obfuscation: the Dart code on both platforms, and
+  /// the Java and Kotlin code on Android. Debug builds are always reported.
+  obfuscationIssues,
+
+  /// The app runs inside a cloning app such as Parallel Space. Android only.
+  multiInstance,
+
+  /// The Wi-Fi is open or uses WEP. Android 12 or later only.
+  unsecureWifi,
+
+  /// Another app supplied the last known location. Android only, and only if
+  /// your app already has the location permission.
+  locationSpoofing,
+
+  /// A tool such as Appium is installed, or a test drives the app. Android only.
+  automation,
+
+  /// The bootloader is unlocked, or Android was changed. Android only.
+  bootloader,
+}
+
+/// Whether a [SecurityThreat] was found.
+enum ThreatState {
+  /// The threat was found.
+  detected,
+
+  /// The check ran and found nothing. A tool that hides itself can cause this
+  /// too.
+  notDetected,
+
+  /// The check could not run, or the platform does not have it. Do not treat it
+  /// as [notDetected].
+  unknown,
+}
+
+/// The result of checking one [SecurityThreat].
+@immutable
+class ThreatStatus {
+  const ThreatStatus(this.state, {this.details = const []});
+
+  /// Reads the map sent by the native side. Anything unexpected becomes
+  /// [ThreatState.unknown].
+  factory ThreatStatus.fromMap(Map<Object?, Object?>? map) {
+    final details = map?['details'];
+    return ThreatStatus(
+      switch (map?['state']) {
+        'active' => ThreatState.detected,
+        'inactive' => ThreatState.notDetected,
+        _ => ThreatState.unknown,
+      },
+      details: details is List
+          ? List.unmodifiable(details.whereType<String>())
+          : const [],
+    );
+  }
+
+  final ThreatState state;
+
+  /// What was found, such as `file:/sbin/su`, or why the state is unknown.
+  ///
+  /// Log it to tell real threats from false positives. The text can change
+  /// between versions, so do not build logic on it.
+  final List<String> details;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ThreatStatus &&
+      other.state == state &&
+      listEquals(other.details, details);
+
+  @override
+  int get hashCode => Object.hash(state, Object.hashAll(details));
+
+  @override
+  String toString() => 'ThreatStatus(${state.name}, details: $details)';
+}

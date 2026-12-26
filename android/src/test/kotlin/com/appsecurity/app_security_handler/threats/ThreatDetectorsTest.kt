@@ -1,0 +1,345 @@
+package com.appsecurity.app_security_handler.threats
+
+import android.content.SharedPreferences
+import android.location.Location
+import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.wifi.WifiInfo
+import com.appsecurity.app_security_handler.detectors.DetectionResult
+import com.appsecurity.app_security_handler.detectors.DetectionState.ACTIVE
+import com.appsecurity.app_security_handler.detectors.DetectionState.INACTIVE
+import com.appsecurity.app_security_handler.detectors.DetectionState.UNKNOWN
+import com.appsecurity.app_security_handler.detectors.ThreatDetector
+import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyString
+import org.mockito.ArgumentMatchers.eq
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.`when`
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+private class FakeProbe(
+    private val files: Set<String> = emptySet(),
+    private val contents: Map<String, List<String>> = CLEAN,
+    private val threads: List<String> = emptyList(),
+    private val properties: Map<String, String> = emptyMap(),
+    private val openPort: Int? = null,
+    private val classes: Set<String> = emptySet(),
+) : DeviceProbe() {
+    override fun exists(path: String) = path in files
+
+    override fun lines(path: String) = contents[path]
+
+    override fun threadNames() = threads
+
+    override fun property(name: String) = properties[name].orEmpty()
+
+    override fun isLocalPortOpen(port: Int) = port == openPort
+
+    override fun hasClass(name: String) = name in classes
+
+    companion object {
+        val CLEAN =
+            mapOf(
+                "/proc/self/maps" to listOf("7f0-7f1 r-xp 0 fe:00 1 /system/lib64/libc.so"),
+                "/proc/self/status" to listOf("Name:\tapp", "TracerPid:\t0"),
+                "/proc/self/mounts" to listOf("/dev/block/dm-0 / ext4 ro 0 0"),
+            )
+    }
+}
+
+internal class ThreatDetectorsTest {
+    private fun detected(vararg details: String) = DetectionResult(ACTIVE, details.toList())
+
+    private val clean = DetectionResult(INACTIVE)
+
+    private fun root(
+        probe: DeviceProbe = FakeProbe(),
+        installed: Set<String> = emptySet(),
+        tags: String? = "release-keys",
+    ) = RootDetector(probe, installed::contains, tags).check()
+
+    @Test
+    fun `root is found by each trace`() {
+        assertEquals(clean, root())
+        assertEquals(detected("file:/sbin/su"), root(FakeProbe(files = setOf("/sbin/su"))))
+        assertEquals(
+            detected("app:com.topjohnwu.magisk"),
+            root(installed = setOf("com.topjohnwu.magisk")),
+        )
+        assertEquals(detected("build:test-keys"), root(tags = "test-keys"))
+        assertEquals(
+            detected("property:ro.debuggable"),
+            root(FakeProbe(properties = mapOf("ro.debuggable" to "1", "ro.secure" to "1"))),
+        )
+        for (mount in listOf("magisk /system/bin tmpfs ro 0 0", "/dev/x /data/adb/modules ext4 rw 0 0")) {
+            assertEquals(
+                detected("mount"),
+                root(FakeProbe(contents = mapOf("/proc/self/mounts" to listOf(mount)))),
+            )
+        }
+    }
+
+    @Test
+    fun `hooks are found in libraries, threads, classes and the Frida port`() {
+        fun check(probe: DeviceProbe) = HookDetector(probe).check()
+        assertEquals(clean, check(FakeProbe()))
+        assertEquals(
+            detected("library:frida"),
+            check(
+                FakeProbe(
+                    contents =
+                        mapOf(
+                            "/proc/self/maps" to
+                                listOf("7f0-7f1 r-xp 0 00:01 9 /memfd:frida-agent-64.so (deleted)"),
+                        ),
+                ),
+            ),
+        )
+        fun maps(path: String) =
+            FakeProbe(contents = mapOf("/proc/self/maps" to listOf("7f0-7f1 r-xp 0 fe:00 1 $path")))
+        assertEquals(clean, check(maps("/data/app/~~xlSpDa==/com.app-Q==/lib/arm64/libapp.so")))
+        assertEquals(
+            detected("library:frida"),
+            check(maps("/data/app/~~x==/com.app-Q==/lib/arm64/libfrida-gadget.so")),
+        )
+        assertEquals(detected("thread:gum-js-loop"), check(FakeProbe(threads = listOf("gum-js-loop"))))
+        assertEquals(
+            detected("class:de.robv.android.xposed.XposedBridge"),
+            check(FakeProbe(classes = setOf("de.robv.android.xposed.XposedBridge"))),
+        )
+        assertEquals(detected("port:27042"), check(FakeProbe(openPort = 27042)))
+        assertEquals(UNKNOWN, check(FakeProbe(contents = emptyMap())).state)
+    }
+
+    @Test
+    fun `debugger is found by Java, by tracer and by the debuggable flag`() {
+        fun check(
+            tracer: String? = "0",
+            debuggable: Boolean = false,
+            java: Boolean = false,
+        ) = DebuggerDetector(
+            FakeProbe(
+                contents =
+                    if (tracer == null) {
+                        emptyMap()
+                    } else {
+                        mapOf("/proc/self/status" to listOf("TracerPid:\t$tracer"))
+                    },
+            ),
+            debuggable,
+        ) { java }.check()
+        assertEquals(clean, check())
+        assertEquals(detected("java"), check(java = true))
+        assertEquals(detected("native"), check(tracer = "4321"))
+        assertEquals(detected("debuggable"), check(debuggable = true))
+        assertEquals(UNKNOWN, check(tracer = null).state)
+    }
+
+    @Test
+    fun `emulator is told apart from a phone`() {
+        val pixel =
+            EmulatorDetector.BuildInfo(
+                "tensor", "google/panther/panther:16/x/1:user/release-keys", "panther", "Pixel 7",
+                "Google",
+            )
+        assertEquals(clean, EmulatorDetector(FakeProbe(), pixel).check())
+        assertEquals(
+            detected("hardware:ranchu"),
+            EmulatorDetector(FakeProbe(), pixel.copy(hardware = "ranchu")).check(),
+        )
+        assertEquals(
+            detected("property:ro.boot.qemu"),
+            EmulatorDetector(FakeProbe(properties = mapOf("ro.boot.qemu" to "1")), pixel).check(),
+        )
+    }
+
+    @Test
+    fun `app integrity compares the package and every certificate`() {
+        fun check(
+            config: Map<String, Any>,
+            hashes: Set<String> = setOf("good"),
+        ) = AppIntegrityDetector("com.app") { hashes }.check(config)
+        val expected =
+            mapOf("androidPackageName" to "com.app", "androidCertificateHashes" to listOf("good"))
+        assertEquals(clean, check(expected))
+        assertEquals(detected("certificate:bad"), check(expected, setOf("bad")))
+        assertEquals(detected("certificate:bad"), check(expected, setOf("good", "bad")))
+        assertEquals(UNKNOWN, check(expected, emptySet()).state)
+        assertEquals(detected("package:com.app"), check(expected + ("androidPackageName" to "com.b")))
+        assertEquals(UNKNOWN, check(emptyMap()).state)
+    }
+
+    @Test
+    fun `store is official only when it is trusted`() {
+        fun check(
+            installer: String?,
+            vararg stores: String,
+        ) = UnofficialStoreDetector { installer }.check(mapOf("androidStores" to stores.toList()))
+        assertEquals(clean, check("com.android.vending"))
+        assertEquals(clean, check("com.huawei.appmarket", "com.huawei.appmarket"))
+        assertEquals(detected("installer:com.huawei.appmarket"), check("com.huawei.appmarket"))
+        assertEquals(detected("installer:none"), check(null))
+    }
+
+    @Test
+    fun `secure hardware is missing only when keys are in software`() {
+        assertEquals(clean, SecureHardwareDetector { true }.check())
+        assertEquals(detected("software"), SecureHardwareDetector { false }.check())
+        assertEquals(UNKNOWN, SecureHardwareDetector { null }.check().state)
+    }
+
+    @Test
+    fun `device binding notices another device until it is reset`() {
+        var saved: String? = null
+        val editor = mock(SharedPreferences.Editor::class.java)
+        `when`(editor.putString(anyString(), any())).thenAnswer {
+            saved = it.getArgument(1)
+            editor
+        }
+        val preferences = mock(SharedPreferences::class.java)
+        `when`(preferences.edit()).thenReturn(editor)
+        `when`(preferences.getString(anyString(), any())).thenAnswer { saved }
+        var deviceId: String? = "first"
+        val detector = DeviceBindingDetector(preferences) { deviceId }
+
+        assertEquals(clean, detector.check())
+        assertEquals(clean, detector.check())
+        deviceId = "second"
+        assertEquals(detected("deviceChanged"), detector.check())
+        assertEquals(detected("deviceChanged"), detector.check())
+        detector.reset()
+        assertEquals(clean, detector.check())
+        detector.reset()
+        deviceId = "third"
+        assertEquals(detected("deviceChanged"), detector.check())
+        deviceId = null
+        assertEquals(UNKNOWN, detector.check().state)
+    }
+
+    @Test
+    fun `time is spoofed when it is more than five minutes off`() {
+        fun check(
+            network: Long?,
+            device: Long,
+        ) = TimeSpoofingDetector({ network }, { device }).check()
+        assertEquals(clean, check(1_000_000, 1_300_000))
+        assertEquals(detected("offsetSeconds:301"), check(1_000_000, 1_301_000))
+        assertEquals(detected("offsetSeconds:-301"), check(1_301_000, 1_000_000))
+        assertEquals(UNKNOWN, check(null, 0).state)
+    }
+
+    @Test
+    fun `adb off is not trusted on Android 17`() {
+        fun check(
+            on: String?,
+            sdk: Int,
+        ) = AdbDetector({ if (it == on) 1 else 0 }, sdk).check()
+        assertEquals(clean, check(null, 36))
+        assertEquals(UNKNOWN, check(null, 37).state)
+        assertEquals(detected("usb"), check("adb_enabled", 37))
+        assertEquals(detected("wifi"), check("adb_wifi_enabled", 30))
+    }
+
+    @Test
+    fun `obfuscation is missing when the class kept its name`() {
+        assertEquals(detected("android"), ObfuscationDetector().check())
+        assertEquals(clean, ObfuscationDetector("a.b.c").check())
+    }
+
+    @Test
+    fun `multi instance ignores other users of the device`() {
+        fun check(
+            dir: String,
+            packages: List<String> = listOf("com.app"),
+        ) = MultiInstanceDetector("com.app", dir) { packages }.check()
+        for (dir in listOf(
+            "/data/user/0/com.app", "/data/data/com.app", "/data/user/10/com.app",
+            "/mnt/expand/57f8f4bc-abf4/user/0/com.app",
+        )) {
+            assertEquals(clean, check(dir), dir)
+        }
+        val clone = "/data/user/0/com.lbe.parallel/parallel/0/com.app"
+        assertEquals(detected("folder:$clone"), check(clone))
+        assertEquals(detected("clonedUser"), check("/data/user/999/com.app"))
+        assertEquals(detected("uid:com.host"), check("/data/data/com.app", listOf("com.host")))
+    }
+
+    private fun wifi(
+        type: Int?,
+        isWifi: Boolean = true,
+        sdk: Int = 34,
+    ): DetectionResult {
+        val network = mock(Network::class.java)
+        val info = type?.let { mock(WifiInfo::class.java) }
+        if (info != null) `when`(info.currentSecurityType).thenReturn(type)
+        val capabilities = mock(NetworkCapabilities::class.java)
+        `when`(capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)).thenReturn(isWifi)
+        `when`(capabilities.transportInfo).thenReturn(info)
+        val manager = mock(ConnectivityManager::class.java)
+        `when`(manager.activeNetwork).thenReturn(network)
+        `when`(manager.getNetworkCapabilities(network)).thenReturn(capabilities)
+        return WifiDetector(manager, sdk).check()
+    }
+
+    @Test
+    fun `wifi is unsecure when open or WEP`() {
+        assertEquals(detected("open"), wifi(WifiInfo.SECURITY_TYPE_OPEN))
+        assertEquals(detected("wep"), wifi(WifiInfo.SECURITY_TYPE_WEP))
+        assertEquals(clean, wifi(WifiInfo.SECURITY_TYPE_SAE))
+        assertEquals(clean, wifi(null, isWifi = false))
+        assertEquals(UNKNOWN, wifi(WifiInfo.SECURITY_TYPE_UNKNOWN).state)
+        assertEquals(UNKNOWN, wifi(null).state)
+        assertEquals(UNKNOWN, wifi(WifiInfo.SECURITY_TYPE_OPEN, sdk = 30).state)
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `location is spoofed when an app supplied it`() {
+        fun check(
+            mocked: Boolean?,
+            permission: Boolean = true,
+        ): DetectionResult {
+            val location = mocked?.let { mock(Location::class.java) }
+            if (location != null) {
+                `when`(location.isFromMockProvider).thenReturn(mocked)
+                `when`(location.provider).thenReturn("gps")
+            }
+            val manager = mock(LocationManager::class.java)
+            `when`(manager.allProviders).thenReturn(listOf("gps"))
+            `when`(manager.getLastKnownLocation(eq("gps"))).thenReturn(location)
+            return LocationSpoofingDetector(manager) { permission }.check()
+        }
+        assertEquals(clean, check(false))
+        assertEquals(detected("provider:gps"), check(true))
+        assertEquals(UNKNOWN, check(null).state)
+        assertEquals(UNKNOWN, check(true, permission = false).state)
+    }
+
+    @Test
+    fun `automation is found by app, monkey and harness`() {
+        fun check(
+            app: String? = null,
+            monkey: Boolean = false,
+            harness: Boolean = false,
+        ) = AutomationDetector({ it == app }, { monkey }, { harness }).check()
+        assertEquals(clean, check())
+        assertEquals(detected("app:io.appium.settings"), check("io.appium.settings"))
+        assertEquals(detected("monkey", "testHarness"), check(monkey = true, harness = true))
+    }
+
+    @Test
+    fun `a failing or missing check is unknown`() {
+        val broken =
+            object : ThreatDetector {
+                override val id = "broken"
+
+                override fun check(): DetectionResult = throw IllegalStateException()
+            }
+        val checks = ThreatChecks(listOf(broken))
+        assertEquals(UNKNOWN, checks.check("broken", emptyMap<String, Any>()).state)
+        assertEquals(UNKNOWN, checks.check("jailbreak", emptyMap<String, Any>()).state)
+    }
+}

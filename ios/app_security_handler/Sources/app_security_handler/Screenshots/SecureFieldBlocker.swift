@@ -19,6 +19,9 @@ final class SecureFieldBlocker {
   private var protections: [Protection] = []
   private var observer: NSObjectProtocol?
 
+  /// Whether a window is protected now.
+  var isActive: Bool { protections.contains(where: \.isInPlace) }
+
   deinit {
     _ = setEnabled(false)
   }

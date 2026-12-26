@@ -1,0 +1,46 @@
+import Darwin
+import Foundation
+import MachO
+
+/// What the checks read from the system. Tests replace it.
+struct ProcessProbe {
+  /// `access`, because Apple wants a declared reason for `stat`.
+  var exists: (String) -> Bool = { access($0, F_OK) == 0 }
+
+  var loadedLibraries: () -> [String] = {
+    (0..<_dyld_image_count()).compactMap { _dyld_get_image_name($0).map { String(cString: $0) } }
+  }
+
+  /// Whether the app can write where the sandbox forbids it.
+  var canWriteOutsideSandbox: () -> Bool = {
+    let path = "/private/app_security_handler_\(UUID().uuidString)"
+    let file = open(path, O_CREAT | O_WRONLY, 0o600)
+    guard file >= 0 else { return false }
+    close(file)
+    unlink(path)
+    return true
+  }
+
+  var isLocalPortOpen: (UInt16) -> Bool = { port in
+    let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+    guard descriptor >= 0 else { return false }
+    defer { close(descriptor) }
+    var address = sockaddr_in()
+    address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_port = port.bigEndian
+    address.sin_addr.s_addr = inet_addr("127.0.0.1")
+    // On this device a closed port answers at once, so this does not block.
+    return withUnsafePointer(to: &address) {
+      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+        connect(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0
+      }
+    }
+  }
+}
+
+#if targetEnvironment(simulator)
+  let isSimulator = true
+#else
+  let isSimulator = false
+#endif

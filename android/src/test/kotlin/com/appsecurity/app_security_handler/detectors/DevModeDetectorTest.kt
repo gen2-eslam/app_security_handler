@@ -12,7 +12,7 @@ import kotlin.test.assertEquals
 internal class DevModeDetectorTest {
     private val contentResolver = mock(ContentResolver::class.java)
     private val settings: MockedStatic<Settings.Global> = mockStatic(Settings.Global::class.java)
-    private val detector = DevModeDetector(contentResolver)
+    private val detector = DevModeDetector(contentResolver, sdkInt = 36)
 
     @AfterTest
     fun closeSettings() = settings.close()
@@ -33,6 +33,14 @@ internal class DevModeDetectorTest {
     fun `inactive when developer options are off or were never turned on`() {
         whenSettingIsRead().thenReturn(0)
         assertEquals(DetectionResult(DetectionState.INACTIVE), detector.check())
+    }
+
+    @Test
+    fun `off is not trusted on Android 17`() {
+        val detector = DevModeDetector(contentResolver, sdkInt = 37)
+        whenSettingIsRead().thenReturn(0, 1)
+        assertEquals(DetectionState.UNKNOWN, detector.check().state)
+        assertEquals(DetectionState.ACTIVE, detector.check().state)
     }
 
     @Test

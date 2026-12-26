@@ -11,6 +11,10 @@ internal class ScreenshotBlocker {
     /** False when the app set the flag itself, so it is not ours to clear. */
     private var addedFlag = false
 
+    /** Whether the current window is blocked, by this class or by the app itself. */
+    val isActive: Boolean
+        get() = (activity?.window?.attributes?.flags ?: 0) and FLAG_SECURE != 0
+
     fun setEnabled(value: Boolean) {
         enabled = value
         update()

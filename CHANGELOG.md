@@ -10,5 +10,12 @@
   available with `iosSecureField`, which relies on undocumented behavior.
 * Add optional screen recording detection for iOS and Android 15 or later with
   `onScreenRecording`, and a black cover for iOS with `setScreenRecordingCover`.
+* Add 17 optional threat checks with `checkThreat`, `checkAllThreats` and
+  `onThreat`: root and jailbreak, hooks, debugger, emulator, app integrity,
+  unofficial store, secure hardware, device binding, reinstall, time spoofing,
+  ADB, obfuscation, multi-instance, unsecure Wi-Fi, location spoofing,
+  automation and bootloader.
+* Add `scanForMalware`, `onOngoingCall`, `setOverlayBlocking` and
+  `setScreenControlBlocking` for Android, and `isScreenshotBlocked`.
 * Add optional certificate pinning with `AppSecurityHandler.pinnedHttpClient`, by
   server key (`pins`) or by certificate authority (`authorities`).

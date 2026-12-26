@@ -2,8 +2,10 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'call_state.dart';
 import 'certificate_pinning.dart';
 import 'dev_mode_status.dart';
+import 'malware_scan.dart';
 import 'passcode_status.dart';
 import 'platform/method_channel_security.dart';
 import 'platform/security_platform.dart';
@@ -11,7 +13,10 @@ import 'screen_recording_monitor.dart';
 import 'screen_recording_status.dart';
 import 'screenshot_event.dart';
 import 'screenshot_monitor.dart';
+import 'security_config.dart';
+import 'security_threat.dart';
 import 'status_monitor.dart';
+import 'threat_checker.dart';
 import 'vpn_status.dart';
 
 /// The entry point of the package.
@@ -36,6 +41,7 @@ class AppSecurityHandler {
   );
   late final _screenshotMonitor = ScreenshotMonitor(_platform);
   late final _screenRecordingMonitor = ScreenRecordingMonitor(_platform);
+  late final _threats = ThreatChecker(_platform);
 
   /// Checks once whether a VPN is running.
   ///
@@ -170,6 +176,100 @@ class AppSecurityHandler {
   /// Throws a `MissingPluginException` on platforms other than Android and iOS.
   Future<bool> setScreenRecordingCover({required bool enabled}) =>
       _platform.setScreenRecordingCover(enabled);
+
+  /// Tells the checks what your app should look like.
+  ///
+  /// Call it before the first check. [SecurityThreat.appIntegrity] is unknown
+  /// without it.
+  void configure(SecurityConfig config) => _threats.config = config;
+
+  /// Checks once for one [threat].
+  ///
+  /// The answer is a risk signal, not proof: someone who controls the device can
+  /// hide from it. A check that this platform does not have is
+  /// [ThreatState.unknown].
+  ///
+  /// Throws a `MissingPluginException` on platforms other than Android and iOS.
+  Future<ThreatStatus> checkThreat(SecurityThreat threat) =>
+      _threats.check(threat);
+
+  /// Checks once for every [SecurityThreat]. It completes when all the checks
+  /// have finished.
+  ///
+  /// VPN, passcode, developer mode and screen capture have their own methods.
+  Future<Map<SecurityThreat, ThreatStatus>> checkAllThreats() =>
+      _threats.checkAll();
+
+  /// Emits the current status of [threat] to the first listener, then every
+  /// change.
+  ///
+  /// It checks again each time the app returns from the background, and not in
+  /// between: call [checkThreat] before a sensitive action. The same status is
+  /// never emitted twice in a row.
+  ///
+  /// This is a broadcast stream, so a listener that joins later only gets the
+  /// next change.
+  Stream<ThreatStatus> onThreat(SecurityThreat threat) =>
+      _threats.watch(threat);
+
+  /// Accepts this device and this installation from now on.
+  ///
+  /// [SecurityThreat.deviceBinding] and [SecurityThreat.deviceIdChanged] stay
+  /// detected until you call it. Do so after the user has signed in again.
+  Future<void> trustCurrentDevice() => _platform.trustCurrentDevice();
+
+  /// Compares the installed apps with [rules]. Android only.
+  ///
+  /// The package has no list of malware: you supply it. Check
+  /// [MalwareScan.sawAllApps] before you trust an empty result.
+  ///
+  /// Throws an [UnsupportedError] on other platforms.
+  Future<MalwareScan> scanForMalware(MalwareRules rules) =>
+      _platform.scanForMalware(rules);
+
+  /// The icon of an installed app as PNG, or null if Android does not show the
+  /// app to yours. Android only.
+  ///
+  /// Throws an [UnsupportedError] on other platforms.
+  Future<Uint8List?> appIcon(String packageName) =>
+      _platform.appIcon(packageName);
+
+  /// Emits when a phone or internet call starts, stops, or is already running
+  /// when you start to listen. Android only.
+  ///
+  /// It needs no permission. It does not say who is calling. Nothing is watched
+  /// until you listen. On other platforms it emits an [UnsupportedError].
+  ///
+  /// This is a broadcast stream, so only the first listener hears about a call
+  /// that is already running.
+  Stream<CallState> get onOngoingCall => _platform.onOngoingCall;
+
+  /// Hides the windows that other apps draw over yours, or allows them again.
+  ///
+  /// Returns whether they are hidden now. That needs Android 12, so it is false
+  /// on older versions and on iOS, where apps cannot draw over each other.
+  Future<bool> setOverlayBlocking({required bool enabled}) =>
+      _platform.setOverlayBlocking(enabled);
+
+  Future<bool> isOverlayBlocked() => _platform.isOverlayBlocked();
+
+  /// Hides the app's content from accessibility services, which malware uses to
+  /// read and control the screen, or shows it again.
+  ///
+  /// Android 14 and later still show it to services that declare themselves
+  /// accessibility tools, such as TalkBack. Older versions hide it from all of
+  /// them, so blind users cannot use the app meanwhile: turn it on only for
+  /// sensitive screens.
+  ///
+  /// Returns whether it is hidden now. Always false on iOS.
+  Future<bool> setScreenControlBlocking({required bool enabled}) =>
+      _platform.setScreenControlBlocking(enabled);
+
+  Future<bool> isScreenControlBlocked() => _platform.isScreenControlBlocked();
+
+  /// Whether screenshots of the app are blocked now. See
+  /// [setScreenshotBlocking].
+  Future<bool> isScreenshotBlocked() => _platform.isScreenshotBlocked();
 
   /// Creates an [HttpClient] that checks the server before any request data is
   /// sent.

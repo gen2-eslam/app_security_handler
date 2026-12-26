@@ -7,6 +7,7 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
   private let detectors: [String: ThreatDetector]
   private let screenRecordingCover = ScreenRecordingCover()
   private let secureFieldBlocker = SecureFieldBlocker()
+  private let threats = ThreatChecks()
 
   init(detectors: [ThreatDetector]) {
     self.detectors = Dictionary(uniqueKeysWithValues: detectors.map { ($0.id, $0) })
@@ -56,6 +57,22 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
     if call.method == "check", call.arguments as? String == "devMode" {
       // iOS has no public API for this, so tell Dart that the answer is not known.
       result(DetectionResult(state: .unknown).asMap)
+      return
+    }
+    if call.method == "isScreenshotBlocked" {
+      result(secureFieldBlocker.isActive)
+      return
+    }
+    if call.method == "checkThreat" {
+      let arguments = call.arguments as? [String: Any]
+      // Register new threat checks in ThreatChecks.
+      threats.check(
+        arguments?["id"] as? String ?? "", config: arguments?["config"] as? [String: Any] ?? [:]
+      ) { result($0.asMap) }
+      return
+    }
+    if call.method == "trustCurrentDevice" {
+      threats.trustCurrentDevice { result(nil) }
       return
     }
     guard call.method == "check",

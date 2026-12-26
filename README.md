@@ -150,6 +150,104 @@ listener.
 | Android 7 to 14 | `unsupported` | Yes, with `setScreenshotBlocking` |
 | iOS | Yes | Yes, with `setScreenRecordingCover`, or `setScreenshotBlocking` with `iosSecureField` |
 
+### Threats
+
+Seventeen more checks share three methods:
+
+```dart
+security.configure(SecurityConfig(
+  androidPackageName: 'com.example.app',
+  androidCertificateHashes: ['<base64 SHA-256 of the signing certificate>'],
+  iosBundleIds: ['com.example.app'],
+  iosTeamId: 'A1B2C3D4E5',
+  trustedTime: () => api.serverTime(), // Optional
+));
+
+// Every check. Completes when all of them have finished.
+final threats = await security.checkAllThreats();
+
+// One check, for example before a payment.
+final root = await security.checkThreat(SecurityThreat.root);
+if (root.state == ThreatState.detected) {
+  log(root.details); // For example [app:com.topjohnwu.magisk]
+}
+
+// Follow one check. It checks again when the app returns from the background.
+security.onThreat(SecurityThreat.hooks).listen((status) {});
+```
+
+`ThreatState` is `detected`, `notDetected` or `unknown`. `unknown` means that the
+check could not run, so do not treat it as safe. `details` says why.
+
+| `SecurityThreat` | Android | iOS | Needs |
+|---|---|---|---|
+| `root` | Yes | Yes (jailbreak) | |
+| `hooks` | Yes | Yes | |
+| `debugger` | Yes | Yes | |
+| `emulator` | Yes | Yes | |
+| `appIntegrity` | Yes | Yes | `configure` |
+| `unofficialStore` | Yes | Yes | `androidStores` for stores besides Google Play |
+| `secureHardwareMissing` | Yes | Yes | |
+| `deviceBinding` | Yes | Yes | |
+| `deviceIdChanged` | `unknown` | Yes | |
+| `timeSpoofing` | Android 13+, or `trustedTime` | `trustedTime` | |
+| `obfuscationIssues` | Dart and R8 | Dart | |
+| `adb` | Yes | `unknown` | |
+| `multiInstance` | Yes | `unknown` | |
+| `unsecureWifi` | Android 12+ | `unknown` | |
+| `locationSpoofing` | Yes | `unknown` | The location permission, which the package never asks for |
+| `automation` | Yes | `unknown` | |
+| `bootloader` | Yes | `unknown` | Hardware key attestation |
+
+The certificate hash is the one that signs the app users get. With Play App
+Signing, copy it from the Play Console and convert it:
+
+```bash
+echo "<SHA-256 fingerprint AA:BB:...>" | xxd -r -p | base64
+```
+
+`deviceBinding` and `deviceIdChanged` compare with the first check, and stay
+`detected` until you call `trustCurrentDevice()`. Do so after the user has signed
+in again.
+
+### Malware scan (Android)
+
+```dart
+final scan = await security.scanForMalware(MalwareRules(
+  blockedPackages: {'com.example.malware'},
+  trustedInstallers: {'com.android.vending'},
+  grantedPermissions: [
+    {'android.permission.READ_SMS', 'android.permission.SYSTEM_ALERT_WINDOW'},
+  ],
+));
+for (final app in scan.apps) {
+  print('${app.packageName}: ${app.reasons}');
+}
+```
+
+The package has no list of malware: you supply the rules. Android 11 and later
+hide most apps from yours. List the ones you look for under `<queries>` in your
+manifest, or add `QUERY_ALL_PACKAGES`, which Google Play only accepts for some
+kinds of app. `scan.sawAllApps` tells you whether anything was hidden.
+
+### Calls and screen control (Android)
+
+```dart
+// Fraudsters often keep the victim on the phone during a payment.
+security.onOngoingCall.listen((state) {
+  if (state != CallState.stopped) {
+    // Warn the user.
+  }
+});
+
+// On a sensitive screen.
+await security.setOverlayBlocking(enabled: true);       // Android 12+
+await security.setScreenControlBlocking(enabled: true); // Accessibility services
+```
+
+`setScreenControlBlocking` also hides the app from TalkBack before Android 14, so
+turn it off when the user leaves the screen.
+
 ## How it works
 
 | Check | Platform | Method |
@@ -166,9 +264,19 @@ listener.
 | Screen recording | Android 15+ | `WindowManager.addScreenRecordingCallback` |
 | Screen recording | iOS | `UIScreen.isCaptured` and `capturedDidChangeNotification` |
 | Screen recording cover | iOS | A black `UIWindow` above the app |
+| Root | Android | `su` files, root apps, build tags, system properties and mounts |
+| Jailbreak | iOS | Known files, and writing outside the sandbox |
+| Hooks | Both | Loaded libraries and Frida's port, and on Android thread names and Xposed classes |
+| Debugger | Both | `TracerPid` and `Debug` on Android, `P_TRACED` on iOS |
+| Bootloader | Android | The root of trust in a hardware key attestation, checked up to Google's root |
+| App integrity | Both | The signing certificate on Android, the bundle ID and team ID on iOS |
+| Store | Both | The installer on Android, a provisioning profile on iOS |
+| Device binding | Both | A hashed Android ID, or a random ID in the iOS Keychain |
+| Time | Android 13+ | `SystemClock.currentNetworkTimeClock` |
+| Calls | Android | The mode of `AudioManager` |
 
-The Android part adds the `ACCESS_NETWORK_STATE`, `DETECT_SCREEN_CAPTURE` and
-`DETECT_SCREEN_RECORDING` permissions, which Android grants without asking the
+The Android part adds the `ACCESS_NETWORK_STATE`, `DETECT_SCREEN_CAPTURE`,
+`DETECT_SCREEN_RECORDING` and `HIDE_OVERLAY_WINDOWS` permissions, which Android grants without asking the
 user.
 
 ## Limits
@@ -204,6 +312,24 @@ signals instead of blocking the user on it alone.
 - A file that the user opens in or shares with another app is not protected.
 - Screenshot blocking covers the Flutter activity. Activities opened by other
   plugins are not covered.
+- Tools that hide root, a jailbreak or Frida can defeat these checks. For strong
+  proof, verify Play Integrity or App Attest on your server too.
+- Frida's port is only checked on Android if your app has the `INTERNET`
+  permission. Another program could use the same port.
+- `bootloader` does not download Google's list of revoked keys, so a device that
+  fakes its attestation with a stolen key passes. Systems signed by others, such
+  as GrapheneOS, are reported as `selfSignedSystem`.
+- `adb` and developer mode are `unknown` instead of off on Android 17, which can
+  hide these settings from apps.
+- `unsecureWifi` is `unknown` while a VPN is running.
+- `multiInstance` finds apps that run others inside themselves, and Xiaomi-style
+  clones. It does not report work profiles or other users.
+- `automation` reports that Appium is installed, not that it is in use now.
+- On iOS, the team ID is read from the Keychain group. Apps created before 2011
+  can have another prefix there.
+- On iOS, apps from an alternative marketplace in the EU are not reported by
+  `unofficialStore`, and `deviceIdChanged` can also change with test builds.
+- `root` and `unofficialStore` are `unknown` in the iOS Simulator.
 - Nothing can stop someone from photographing the screen with another device.
 
 ## Certificate pinning
@@ -306,5 +432,6 @@ added to the device, such as those of Charles or Burp.
 ## Adding a check
 
 Each native check is a class that implements `ThreatDetector` on Android and iOS. Add
-the class, then register it in `AppSecurityHandlerPlugin` on both platforms and
-expose it in `AppSecurityHandler`.
+the class, register it in `ThreatChecks` on both platforms, and add its name to
+`SecurityThreat`. A check that announces changes itself is registered in
+`AppSecurityHandlerPlugin` instead.

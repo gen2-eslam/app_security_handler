@@ -202,3 +202,159 @@ final class SecureFieldBlockerTests: XCTestCase {
     XCTAssertFalse(window.layer.superlayer === parent)
   }
 }
+
+final class ThreatDetectorTests: XCTestCase {
+  private func probe(
+    files: Set<String> = [], libraries: [String] = ["/usr/lib/libSystem.B.dylib"],
+    writable: Bool = false, port: UInt16? = nil
+  ) -> ProcessProbe {
+    ProcessProbe(
+      exists: { files.contains($0) }, loadedLibraries: { libraries },
+      canWriteOutsideSandbox: { writable }, isLocalPortOpen: { $0 == port })
+  }
+
+  func testJailbreak() {
+    let check = { JailbreakDetector(probe: $0, onSimulator: false).check() }
+    XCTAssertEqual(check(probe()).state, .inactive)
+    XCTAssertEqual(check(probe(files: ["/var/jb"])).details, ["file:/var/jb"])
+    XCTAssertEqual(check(probe(writable: true)).details, ["sandbox"])
+    XCTAssertEqual(JailbreakDetector(onSimulator: true).check().state, .unknown)
+  }
+
+  func testHooks() {
+    XCTAssertEqual(HookDetector(probe: probe()).check().state, .inactive)
+    XCTAssertEqual(
+      HookDetector(probe: probe(libraries: ["/tmp/FridaGadget.dylib"])).check().details,
+      ["library:frida"])
+    XCTAssertEqual(HookDetector(probe: probe(port: 27042)).check().details, ["port:27042"])
+  }
+
+  func testDebugger() {
+    XCTAssertEqual(DebuggerDetector { 0 }.check().state, .inactive)
+    XCTAssertEqual(DebuggerDetector { P_TRACED | 1 }.check().state, .active)
+    XCTAssertEqual(DebuggerDetector { nil }.check().state, .unknown)
+    XCTAssertNotNil(DebuggerDetector.processFlags())
+  }
+
+  func testAppIntegrity() {
+    func check(_ config: [String: Any], team: String? = "A1B2C3D4E5") -> DetectionResult {
+      AppIntegrityDetector(bundleId: "com.app", readTeamId: { team }).check(config: config)
+    }
+    let expected: [String: Any] = ["iosBundleIds": ["com.app"], "iosTeamId": "A1B2C3D4E5"]
+    XCTAssertEqual(check(expected).state, .inactive)
+    XCTAssertEqual(check(expected, team: "ZZZZZZZZZZ").details, ["team:ZZZZZZZZZZ"])
+    XCTAssertEqual(check(expected, team: nil).state, .unknown)
+    XCTAssertEqual(check(["iosBundleIds": ["com.other"]]).details, ["bundle:com.app"])
+    XCTAssertEqual(check(["iosTeamId": NSNull()]).state, .unknown)
+    XCTAssertEqual(AppIntegrityDetector.teamId(fromGroup: "A1B2C3D4E5.com.app"), "A1B2C3D4E5")
+    XCTAssertNil(AppIntegrityDetector.teamId(fromGroup: "com.app"))
+  }
+
+  func testStoreAndHardware() {
+    XCTAssertEqual(
+      UnofficialStoreDetector(hasProfile: { true }, onSimulator: false).check().state, .active)
+    XCTAssertEqual(
+      UnofficialStoreDetector(hasProfile: { false }, onSimulator: false).check().state, .inactive)
+    XCTAssertEqual(SecureHardwareDetector { false }.check().state, .active)
+  }
+
+  func testDeviceBindingFollowsTheKeychain() {
+    let storage = FakeStorage()
+    let check = { DeviceBindingDetector(storage: storage).check().state }
+    XCTAssertEqual(check(), .inactive)
+    XCTAssertEqual(check(), .inactive)
+
+    // A reinstall removes the file and keeps the Keychain.
+    storage.file = nil
+    XCTAssertEqual(check(), .inactive)
+
+    // A backup on another device brings the file and not the Keychain.
+    storage.keychain = [:]
+    XCTAssertEqual(check(), .active)
+    XCTAssertEqual(check(), .active)
+    storage.reset()
+    XCTAssertEqual(check(), .inactive)
+
+    storage.isLocked = true
+    XCTAssertEqual(check(), .unknown)
+  }
+
+  func testDeviceIdNoticesAReinstall() {
+    let storage = FakeStorage()
+    let check = { id in DeviceIdDetector(storage: storage, readVendorId: { id }).check().state }
+    XCTAssertEqual(check("a"), .inactive)
+    XCTAssertEqual(check("a"), .inactive)
+    XCTAssertEqual(check("b"), .active)
+    XCTAssertEqual(check(nil), .unknown)
+  }
+
+  func testRealKeychainAndFile() {
+    let storage = SystemDeviceStorage()
+    storage.reset()
+    defer { storage.reset() }
+    XCTAssertEqual(storage.readKeychain(.device), .missing)
+    XCTAssertTrue(storage.writeKeychain(.device, "x"))
+    XCTAssertEqual(storage.readKeychain(.device), .value("x"))
+    storage.writeFile("y")
+    XCTAssertEqual(storage.readFile(), "y")
+    storage.reset()
+    XCTAssertEqual(storage.readKeychain(.device), .missing)
+    XCTAssertNil(storage.readFile())
+  }
+
+  func testTrustingRemembersTheDeviceAtOnce() {
+    let storage = FakeStorage()
+    storage.file = "another device"
+    let done = expectation(description: "trusted")
+    ThreatChecks(storage: storage).trustCurrentDevice { done.fulfill() }
+    waitForExpectations(timeout: 10)
+    XCTAssertEqual(storage.file, storage.keychain[.device])
+    XCTAssertNotNil(storage.keychain[.vendorId])
+  }
+
+  func testEveryCheckAnswersOnTheMainThread() {
+    let checks = ThreatChecks(storage: FakeStorage())
+    var states: [String: DetectionState] = [:]
+    let ids = [
+      "root", "hooks", "debugger", "emulator", "appIntegrity", "unofficialStore",
+      "secureHardwareMissing", "deviceBinding", "deviceIdChanged", "bootloader",
+    ]
+    for id in ids {
+      let answered = expectation(description: id)
+      checks.check(id, config: [:]) { result in
+        XCTAssertTrue(Thread.isMainThread)
+        states[id] = result.state
+        answered.fulfill()
+      }
+    }
+    waitForExpectations(timeout: 10)
+    XCTAssertEqual(states["emulator"], .active)
+    XCTAssertEqual(states["hooks"], .inactive)
+    XCTAssertEqual(states["deviceIdChanged"], .inactive)
+    XCTAssertEqual(states["bootloader"], .unknown)
+  }
+}
+
+private final class FakeStorage: DeviceStorage {
+  var keychain: [KeychainItem: String] = [:]
+  var file: String?
+  var isLocked = false
+
+  func readKeychain(_ item: KeychainItem) -> KeychainAnswer {
+    if isLocked { return .failed }
+    return keychain[item].map { .value($0) } ?? .missing
+  }
+
+  func writeKeychain(_ item: KeychainItem, _ value: String) -> Bool {
+    keychain[item] = value
+    return true
+  }
+
+  func readFile() -> String? { file }
+  func writeFile(_ value: String) { file = value }
+
+  func reset() {
+    keychain = [:]
+    file = nil
+  }
+}

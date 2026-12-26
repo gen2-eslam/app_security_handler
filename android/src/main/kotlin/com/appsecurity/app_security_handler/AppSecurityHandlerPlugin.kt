@@ -3,7 +3,9 @@ package com.appsecurity.app_security_handler
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
+import android.media.AudioManager
 import android.net.ConnectivityManager
+import com.appsecurity.app_security_handler.calls.OngoingCallDetector
 import com.appsecurity.app_security_handler.detectors.DevModeDetector
 import com.appsecurity.app_security_handler.detectors.ObservableThreatDetector
 import com.appsecurity.app_security_handler.detectors.PasscodeDetector
@@ -12,6 +14,8 @@ import com.appsecurity.app_security_handler.detectors.VpnDetector
 import com.appsecurity.app_security_handler.recording.ScreenRecordingDetector
 import com.appsecurity.app_security_handler.screenshots.ScreenshotBlocker
 import com.appsecurity.app_security_handler.screenshots.ScreenshotDetector
+import com.appsecurity.app_security_handler.windows.OverlayBlocker
+import com.appsecurity.app_security_handler.windows.ScreenControlBlocker
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -32,6 +36,11 @@ class AppSecurityHandlerPlugin :
     private val screenshotBlocker = ScreenshotBlocker()
     private lateinit var screenRecordingChannel: EventChannel
     private val screenRecordingDetector = ScreenRecordingDetector()
+    private lateinit var threatChannel: ThreatChannel
+    private lateinit var callChannel: EventChannel
+    private lateinit var callDetector: OngoingCallDetector
+    private val overlayBlocker = OverlayBlocker()
+    private val screenControlBlocker = ScreenControlBlocker()
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         val connectivityManager =
@@ -66,6 +75,15 @@ class AppSecurityHandlerPlugin :
         screenRecordingChannel.setStreamHandler(
             ScreenRecordingStreamHandler(screenRecordingDetector),
         )
+
+        // Register new threat checks in ThreatChecks.
+        threatChannel = ThreatChannel(binding.applicationContext)
+        callDetector =
+            OngoingCallDetector(
+                binding.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager,
+            )
+        callChannel = EventChannel(binding.binaryMessenger, "$CHANNEL/ongoingCall")
+        callChannel.setStreamHandler(OngoingCallStreamHandler(callDetector))
     }
 
     override fun onMethodCall(
@@ -82,6 +100,18 @@ class AppSecurityHandlerPlugin :
             result.success(false)
             return
         }
+        when (call.method) {
+            "setOverlayBlocking" -> overlayBlocker.setEnabled(call.arguments == true)
+            "setScreenControlBlocking" -> screenControlBlocker.setEnabled(call.arguments == true)
+            "isOverlayBlocked" -> overlayBlocker.isActive
+            "isScreenControlBlocked" -> screenControlBlocker.isActive
+            "isScreenshotBlocked" -> screenshotBlocker.isActive
+            else -> null
+        }?.let {
+            result.success(it)
+            return
+        }
+        if (threatChannel.handle(call, result)) return
         val detector = if (call.method == "check") detectors[call.arguments] else null
         if (detector == null) result.notImplemented() else result.success(detector.check().toMap())
     }
@@ -96,6 +126,9 @@ class AppSecurityHandlerPlugin :
         screenshotDetector.stop()
         screenRecordingChannel.setStreamHandler(null)
         screenRecordingDetector.stop()
+        callChannel.setStreamHandler(null)
+        callDetector.stop()
+        threatChannel.close()
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) = setActivity(binding.activity)
@@ -111,6 +144,8 @@ class AppSecurityHandlerPlugin :
         screenshotDetector.setActivity(activity)
         screenshotBlocker.setActivity(activity)
         screenRecordingDetector.setActivity(activity)
+        overlayBlocker.setActivity(activity)
+        screenControlBlocker.setActivity(activity)
     }
 
     private class DetectorStreamHandler(
@@ -148,6 +183,17 @@ class AppSecurityHandlerPlugin :
             onStatus = { events.success(it.wireName) },
             onError = { events.error("screen_recording_detection_failed", it.message, null) },
         )
+
+        override fun onCancel(arguments: Any?) = detector.stop()
+    }
+
+    private class OngoingCallStreamHandler(
+        private val detector: OngoingCallDetector,
+    ) : EventChannel.StreamHandler {
+        override fun onListen(
+            arguments: Any?,
+            events: EventChannel.EventSink,
+        ) = detector.start { events.success(it.wireName) }
 
         override fun onCancel(arguments: Any?) = detector.stop()
     }

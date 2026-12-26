@@ -1,0 +1,63 @@
+package com.appsecurity.app_security_handler.threats
+
+import com.appsecurity.app_security_handler.detectors.DetectionResult
+import com.appsecurity.app_security_handler.detectors.ThreatDetector
+
+/**
+ * Looks for the traces that root tools leave behind.
+ *
+ * Tools that hide root can hide all of them, so [resultOf] nothing means only
+ * that nothing was found.
+ */
+internal class RootDetector(
+    private val probe: DeviceProbe,
+    private val isInstalled: (String) -> Boolean,
+    private val buildTags: String?,
+) : ThreatDetector {
+    override val id = "root"
+
+    override fun check(): DetectionResult =
+        resultOf(
+            buildList {
+                SU_FOLDERS.map { "$it/su" }.plus(ROOT_FILES).filter(probe::exists).forEach {
+                    add("file:$it")
+                }
+                ROOT_APPS.filter(isInstalled).forEach { add("app:$it") }
+                if (buildTags?.contains("test-keys") == true) add("build:test-keys")
+                if (probe.property("ro.debuggable") == "1") add("property:ro.debuggable")
+                if (probe.property("ro.secure") == "0") add("property:ro.secure")
+                if (probe.lines("/proc/self/mounts").orEmpty().any(::isRootMount)) add("mount")
+            },
+        )
+
+    private fun isRootMount(line: String): Boolean {
+        val fields = line.split(' ')
+        val source = fields.firstOrNull().orEmpty().lowercase()
+        val target = fields.getOrNull(1).orEmpty()
+        return source in ROOT_MOUNT_SOURCES || target.startsWith("/data/adb/")
+    }
+
+    companion object {
+        private val SU_FOLDERS =
+            listOf(
+                "/system/bin", "/system/xbin", "/sbin", "/su/bin", "/vendor/bin", "/odm/bin",
+                "/product/bin", "/system_ext/bin", "/system/sd/xbin", "/system/bin/failsafe",
+                "/data/local", "/data/local/bin", "/data/local/xbin", "/debug_ramdisk",
+            )
+        private val ROOT_FILES =
+            listOf(
+                "/system/app/Superuser.apk", "/system/app/SuperSU.apk", "/sbin/.magisk",
+                "/debug_ramdisk/.magisk", "/system/bin/magisk", "/system/xbin/daemonsu",
+            )
+
+        /** Also listed under queries in the manifest, or Android hides them. */
+        val ROOT_APPS =
+            listOf(
+                "com.topjohnwu.magisk", "io.github.vvb2060.magisk", "io.github.huskydg.magisk",
+                "me.weishu.kernelsu", "com.rifsxd.ksunext", "me.bmax.apatch",
+                "eu.chainfire.supersu", "com.koushikdutta.superuser",
+                "com.noshufou.android.su", "com.thirdparty.superuser",
+            )
+        private val ROOT_MOUNT_SOURCES = setOf("magisk", "ksu", "kernelsu", "apatch")
+    }
+}

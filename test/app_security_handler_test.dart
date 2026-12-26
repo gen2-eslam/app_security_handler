@@ -65,6 +65,9 @@ class _FakePlatform implements SecurityPlatform {
 
   @override
   Future<bool> setScreenRecordingCover(bool enabled) async => enabled;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {

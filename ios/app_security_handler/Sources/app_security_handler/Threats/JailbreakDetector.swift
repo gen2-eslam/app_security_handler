@@ -1,0 +1,35 @@
+/// Looks for the traces that jailbreaks leave behind.
+///
+/// Tools that hide a jailbreak can hide all of them, so `inactive` means only
+/// that nothing was found.
+final class JailbreakDetector: ThreatDetector {
+  let id = "root"
+
+  private static let files = [
+    "/Applications/Cydia.app", "/Applications/Sileo.app", "/Applications/Zebra.app",
+    "/Applications/Filza.app", "/Library/MobileSubstrate/MobileSubstrate.dylib",
+    "/var/jb", "/private/preboot/jb", "/var/lib/cydia", "/private/var/lib/apt", "/etc/apt",
+    "/usr/sbin/sshd", "/usr/bin/sshd", "/usr/libexec/sftp-server", "/bin/bash",
+    "/usr/lib/libjailbreak.dylib", "/.installed_unc0ver", "/.bootstrapped_electra",
+    "/.installed_dopamine", "/var/checkra1n.dmg", "/private/var/binpack",
+  ]
+
+  private let probe: ProcessProbe
+  private let onSimulator: Bool
+
+  init(probe: ProcessProbe = ProcessProbe(), onSimulator: Bool = isSimulator) {
+    self.probe = probe
+    self.onSimulator = onSimulator
+  }
+
+  func check() -> DetectionResult {
+    // The Simulator shows the files of the Mac.
+    if onSimulator { return .unknown("simulator") }
+    var findings = Self.files.filter(probe.exists).map { "file:\($0)" }
+    if probe.canWriteOutsideSandbox() { findings.append("sandbox") }
+    if probe.loadedLibraries().contains(where: { $0.contains("/var/jb/") }) {
+      findings.append("library:/var/jb")
+    }
+    return DetectionResult(findings: findings)
+  }
+}

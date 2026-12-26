@@ -1,0 +1,62 @@
+package com.appsecurity.app_security_handler.windows
+
+import android.app.Activity
+import android.view.View
+import android.view.Window
+import org.mockito.ArgumentMatchers.any
+import org.mockito.Mockito.doThrow
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
+import org.mockito.Mockito.verify
+import org.mockito.Mockito.`when`
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+internal class WindowProtectionTest {
+    private val view = mock(View::class.java)
+    private val window = mock(Window::class.java).also { `when`(it.decorView).thenReturn(view) }
+    private val activity =
+        mock(Activity::class.java).also { `when`(it.window).thenReturn(window) }
+
+    @Test
+    fun `overlays are hidden again for a new activity`() {
+        val blocker = OverlayBlocker(sdkInt = 34)
+        assertFalse(blocker.setEnabled(true))
+        blocker.setActivity(activity)
+        assertTrue(blocker.isActive)
+        verify(window).setHideOverlayWindows(true)
+        blocker.setActivity(null)
+        assertFalse(blocker.isActive)
+        blocker.setActivity(activity)
+        assertFalse(blocker.setEnabled(false))
+        verify(window).setHideOverlayWindows(false)
+    }
+
+    @Test
+    fun `overlays stay without Android 12 or the permission`() {
+        val old = OverlayBlocker(sdkInt = 30).apply { setActivity(activity) }
+        assertFalse(old.setEnabled(true))
+        verify(window, never()).setHideOverlayWindows(true)
+
+        doThrow(SecurityException()).`when`(window).setHideOverlayWindows(true)
+        val refused = OverlayBlocker(sdkInt = 34).apply { setActivity(activity) }
+        assertFalse(refused.setEnabled(true))
+    }
+
+    @Test
+    fun `content is hidden from accessibility services`() {
+        val old = ScreenControlBlocker(sdkInt = 33).apply { setActivity(activity) }
+        assertTrue(old.setEnabled(true))
+        verify(view).importantForAccessibility =
+            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        verify(view).accessibilityDelegate = any(View.AccessibilityDelegate::class.java)
+        assertFalse(old.setEnabled(false))
+        verify(view).accessibilityDelegate = null
+        verify(view).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+
+        val new = ScreenControlBlocker(sdkInt = 34).apply { setActivity(activity) }
+        assertTrue(new.setEnabled(true))
+        verify(view).setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
+    }
+}
