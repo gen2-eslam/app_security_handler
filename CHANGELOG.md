@@ -1,3 +1,8 @@
+## 1.3.1
+
+* Change the license from GPL 3.0 to MPL 2.0. Apps that include this package can be closed
+  source. Only changes to the files of the package itself have to be published.
+
 ## 1.3.0
 
 * Add a license: GPL 3.0. Apps and packages that include this one and are given to others must

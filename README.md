@@ -943,13 +943,16 @@ The package also uses these libraries, which keep their own licenses:
 
 Copyright (C) 2026 gen2-eslam
 
-This package is free software under the
-[GNU General Public License, version 3](LICENSE) (`GPL-3.0-only`). It comes without any
-warranty. In short, and the license text is what counts:
+This package is open source under the
+[Mozilla Public License, version 2.0](LICENSE) (`MPL-2.0`). It comes without any warranty.
+In short, and the license text is what counts:
 
-- You may use, study, change and share it.
-- If you give others an app or a package that contains it, changed or not, you must license
-  the whole work under the GPL 3.0 and offer its source code.
-- You must keep the copyright and license notices, and say what you changed. You cannot
-  remove them and present the package as your own.
-- You cannot put it in a closed-source app or package that you give to others, free or paid.
+- You may use it in any app, also a closed-source or paid one. The code of your app stays
+  yours.
+- If you change files of this package and give the result to others, you must publish those
+  files under the MPL 2.0.
+- If you give others an app that contains it, tell them that it does and where to get the
+  package's source code, for example on your page with open source licenses.
+- You must keep the copyright and license notices.
+
+Version 1.3.0 was released under the GPL 3.0. The MPL 2.0 applies from version 1.3.1.

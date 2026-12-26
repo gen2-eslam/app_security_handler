@@ -214,8 +214,8 @@ internal class ThreatDetectorsTest {
     fun `emulator is found when its names were changed in Java only`() {
         val fake =
             EmulatorDetector.BuildInfo(
-                "xxxxxx", "abcd/C1505:4.1.1/11.3.A.2.13:user/release-keys", "xxxxxx", "C1505",
-                "Sony",
+                "changed", "maker/phone:16/x/1:user/release-keys", "changed", "Phone 1",
+                "Maker",
             )
         val real =
             mapOf(
