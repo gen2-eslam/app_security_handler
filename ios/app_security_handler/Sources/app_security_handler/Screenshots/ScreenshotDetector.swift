@@ -3,7 +3,7 @@ import UIKit
 
 /// Reports each screenshot, after the user has taken it.
 ///
-/// iOS has no public API that blocks a screenshot.
+/// iOS has no public API that blocks a screenshot. See `SecureFieldBlocker`.
 final class ScreenshotDetector: NSObject, FlutterStreamHandler {
   private var observer: NSObjectProtocol?
 

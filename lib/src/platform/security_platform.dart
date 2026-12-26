@@ -16,8 +16,12 @@ abstract interface class SecurityPlatform {
 
   Stream<ScreenshotEvent> get onScreenshot;
 
-  /// Returns whether the platform can block screenshots.
-  Future<bool> setScreenshotBlocking(bool enabled);
+  /// Returns whether screenshots are blocked by the platform. iOS only blocks
+  /// them with [iosSecureField].
+  Future<bool> setScreenshotBlocking(
+    bool enabled, {
+    required bool iosSecureField,
+  });
 
   /// Reports the current status first, then every change.
   Stream<ScreenRecordingStatus> get onScreenRecording;

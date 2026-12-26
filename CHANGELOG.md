@@ -6,7 +6,8 @@
 * Add an optional developer mode check for Android with `checkDevMode` and
   `onDevMode`. It is always `unknown` on iOS.
 * Add optional screenshot detection for iOS and Android 14 or later with
-  `onScreenshot`, and blocking for Android with `setScreenshotBlocking`.
+  `onScreenshot`, and blocking for Android with `setScreenshotBlocking`. Blocking on iOS is
+  available with `iosSecureField`, which relies on undocumented behavior.
 * Add optional screen recording detection for iOS and Android 15 or later with
   `onScreenRecording`, and a black cover for iOS with `setScreenRecordingCover`.
 * Add optional certificate pinning with `AppSecurityHandler.pinnedHttpClient`, by

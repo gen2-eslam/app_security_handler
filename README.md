@@ -77,7 +77,8 @@ but Apple has no public API that tells an app about it.
 ### Screenshots
 
 `onScreenshot` tells you that the user took a screenshot of your app.
-`setScreenshotBlocking` stops screenshots and screen recording on Android.
+`setScreenshotBlocking` stops screenshots and screen recording on Android, and on
+iOS if you accept an undocumented method.
 
 ```dart
 final subscription = security.onScreenshot.listen((event) {
@@ -89,8 +90,12 @@ final subscription = security.onScreenshot.listen((event) {
   }
 });
 
-// On a sensitive screen. Returns false on iOS, where nothing is blocked.
-final blocked = await security.setScreenshotBlocking(enabled: true);
+// On a sensitive screen. Without iosSecureField, nothing is blocked on iOS and
+// the result is false there.
+final blocked = await security.setScreenshotBlocking(
+  enabled: true,
+  iosSecureField: true,
+);
 
 // When the user leaves it.
 await security.setScreenshotBlocking(enabled: false);
@@ -100,7 +105,13 @@ await security.setScreenshotBlocking(enabled: false);
 |---|---|---|
 | Android 14 and later | Yes | Yes |
 | Android 7 to 13 | `unsupported` | Yes |
-| iOS | Yes | No |
+| iOS | Yes | Only with `iosSecureField: true` |
+
+`iosSecureField` draws the app inside a secure text field, which iOS leaves out
+of screenshots and recordings. The user still sees the app. Apple does not
+document this use, so an iOS update can stop it without an error, and App Review
+could object. Test it on a real device with each new iOS version. If you only
+want public APIs, leave it out and use `setScreenRecordingCover`.
 
 ### Screen recording
 
@@ -137,7 +148,7 @@ listener.
 |---|---|---|
 | Android 15 and later | Yes | Yes, with `setScreenshotBlocking` |
 | Android 7 to 14 | `unsupported` | Yes, with `setScreenshotBlocking` |
-| iOS | Yes | Yes, with `setScreenRecordingCover` |
+| iOS | Yes | Yes, with `setScreenRecordingCover`, or `setScreenshotBlocking` with `iosSecureField` |
 
 ## How it works
 
@@ -151,6 +162,7 @@ listener.
 | Screenshots | Android 14+ | `Activity.registerScreenCaptureCallback` |
 | Screenshots | iOS | `userDidTakeScreenshotNotification` |
 | Screenshot blocking | Android | `FLAG_SECURE` on the activity's window |
+| Screenshot blocking | iOS, `iosSecureField` | Moves the window's layer into the layer of a secure `UITextField` |
 | Screen recording | Android 15+ | `WindowManager.addScreenRecordingCallback` |
 | Screen recording | iOS | `UIScreen.isCaptured` and `capturedDidChangeNotification` |
 | Screen recording cover | iOS | A black `UIWindow` above the app |
@@ -186,7 +198,9 @@ signals instead of blocking the user on it alone.
   appears then.
 - On iOS, the cover closes the keyboard when it appears.
 - On iOS, the user sees the black cover too, the first moment of a recording can
-  still show the content, and screenshots are not blocked.
+  still show the content, and the cover does not block screenshots.
+- On iOS, `iosSecureField` does not cover the keyboard or windows above the app,
+  such as those of other plugins.
 - A file that the user opens in or shares with another app is not protected.
 - Screenshot blocking covers the Flutter activity. Activities opened by other
   plugins are not covered.
