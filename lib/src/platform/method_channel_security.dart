@@ -51,8 +51,14 @@ class MethodChannelSecurity implements SecurityPlatform {
       .map((event) => ScreenshotEvent.values.byName(event as String));
 
   @override
-  Future<bool> setScreenshotBlocking(bool enabled) async =>
-      await _methods.invokeMethod<bool>('setScreenshotBlocking', enabled) ??
+  Future<bool> setScreenshotBlocking(
+    bool enabled, {
+    required bool iosSecureField,
+  }) async =>
+      await _methods.invokeMethod<bool>('setScreenshotBlocking', {
+        'enabled': enabled,
+        'iosSecureField': iosSecureField,
+      }) ??
       false;
 
   @override

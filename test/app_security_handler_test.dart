@@ -44,7 +44,10 @@ class _FakePlatform implements SecurityPlatform {
   Stream<ScreenshotEvent> get onScreenshot => screenshots.stream;
 
   @override
-  Future<bool> setScreenshotBlocking(bool enabled) async => enabled;
+  Future<bool> setScreenshotBlocking(
+    bool enabled, {
+    required bool iosSecureField,
+  }) async => enabled;
 
   final recordings = StreamController<ScreenRecordingStatus>.broadcast();
 
@@ -431,12 +434,35 @@ void main() {
     test('setScreenshotBlocking returns what the platform answers', () async {
       messenger.setMockMethodCallHandler(methods, (call) async {
         expect(call.method, 'setScreenshotBlocking');
-        return call.arguments;
+        return (call.arguments as Map)['enabled'];
       });
-      final platform = MethodChannelSecurity();
-      expect(await platform.setScreenshotBlocking(true), isTrue);
-      expect(await platform.setScreenshotBlocking(false), isFalse);
+      final handler = AppSecurityHandler.withPlatform(MethodChannelSecurity());
+      expect(await handler.setScreenshotBlocking(enabled: true), isTrue);
+      expect(await handler.setScreenshotBlocking(enabled: false), isFalse);
     });
+
+    test(
+      'setScreenshotBlocking uses the secure field only on request',
+      () async {
+        final sent = <Object?>[];
+        messenger.setMockMethodCallHandler(methods, (call) async {
+          sent.add(call.arguments);
+          return true;
+        });
+        final handler = AppSecurityHandler.withPlatform(
+          MethodChannelSecurity(),
+        );
+        await handler.setScreenshotBlocking(enabled: true);
+        await handler.setScreenshotBlocking(
+          enabled: true,
+          iosSecureField: true,
+        );
+        expect(sent, [
+          {'enabled': true, 'iosSecureField': false},
+          {'enabled': true, 'iosSecureField': true},
+        ]);
+      },
+    );
 
     test('onScreenRecording reads every status', () async {
       const channel = EventChannel('app_security_handler/screenRecording');

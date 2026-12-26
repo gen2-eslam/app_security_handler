@@ -87,14 +87,26 @@ class AppSecurityHandler {
 
   /// Blocks screenshots and screen recording of the app, or allows them again.
   ///
-  /// Returns true on Android, where it works on every version, and false on
-  /// iOS, which has no public API for it. The setting covers the whole Flutter
-  /// activity and lasts until you change it, so turn it off when the user
-  /// leaves the sensitive screen.
+  /// It works on every Android version. iOS has no public API for it, so by
+  /// default nothing is blocked there and the result is false.
+  ///
+  /// Set [iosSecureField] to block on iOS too, by drawing the app inside a
+  /// secure text field, which iOS leaves out of captures. The user still sees
+  /// the app. Apple does not document this use: an iOS update can stop it
+  /// without an error, and App Review could object. Test it on each new iOS
+  /// version. It has no effect on Android.
+  ///
+  /// Returns whether the block is supported and, on iOS, whether it is in place
+  /// now. The setting covers the whole Flutter activity or window and lasts
+  /// until you change it, so turn it off when the user leaves the sensitive
+  /// screen.
   ///
   /// Throws a `MissingPluginException` on platforms other than Android and iOS.
-  Future<bool> setScreenshotBlocking({required bool enabled}) =>
-      _platform.setScreenshotBlocking(enabled);
+  Future<bool> setScreenshotBlocking({
+    required bool enabled,
+    bool iosSecureField = false,
+  }) =>
+      _platform.setScreenshotBlocking(enabled, iosSecureField: iosSecureField);
 
   /// Emits whether the app is being recorded: the current status to every new
   /// listener, then each change.

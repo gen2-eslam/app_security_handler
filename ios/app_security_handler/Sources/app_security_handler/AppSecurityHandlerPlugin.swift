@@ -6,6 +6,7 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
 
   private let detectors: [String: ThreatDetector]
   private let screenRecordingCover = ScreenRecordingCover()
+  private let secureFieldBlocker = SecureFieldBlocker()
 
   init(detectors: [ThreatDetector]) {
     self.detectors = Dictionary(uniqueKeysWithValues: detectors.map { ($0.id, $0) })
@@ -39,8 +40,12 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     if call.method == "setScreenshotBlocking" {
-      // iOS has no public API for this, so tell Dart that nothing is blocked.
-      result(false)
+      // iOS has no public API for this, so nothing is blocked unless the app
+      // accepts the undocumented way.
+      let arguments = call.arguments as? [String: Bool]
+      result(
+        secureFieldBlocker.setEnabled(
+          arguments?["enabled"] == true && arguments?["iosSecureField"] == true))
       return
     }
     if call.method == "setScreenRecordingCover" {
@@ -60,6 +65,7 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
 
   public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
     screenRecordingCover.setEnabled(false)
+    _ = secureFieldBlocker.setEnabled(false)
   }
 }
 

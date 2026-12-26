@@ -53,7 +53,10 @@ class _SecurityPageState extends State<SecurityPage> {
   }
 
   Future<void> _setBlocking(bool enabled) async {
-    final supported = await _security.setScreenshotBlocking(enabled: enabled);
+    final supported = await _security.setScreenshotBlocking(
+      enabled: enabled,
+      iosSecureField: true,
+    );
     if (mounted) setState(() => _blocking = enabled && supported);
   }
 
@@ -87,7 +90,7 @@ class _SecurityPageState extends State<SecurityPage> {
           ),
           ListTile(title: Text('Screenshots: $_screenshots')),
           SwitchListTile(
-            title: const Text('Block screenshots (Android)'),
+            title: const Text('Block screenshots'),
             value: _blocking,
             onChanged: _setBlocking,
           ),

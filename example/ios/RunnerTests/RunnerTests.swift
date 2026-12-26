@@ -151,3 +151,43 @@ final class ScreenRecordingTests: XCTestCase {
     XCTAssertTrue(cover.windows.isEmpty)
   }
 }
+
+final class SecureFieldBlockerTests: XCTestCase {
+  private func appWindow() throws -> UIWindow {
+    try XCTUnwrap(
+      UIApplication.shared.connectedScenes
+        .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first)
+  }
+
+  func testMovesTheWindowIntoALayerThatCapturesLeaveOut() throws {
+    let window = try appWindow()
+    let parent = try XCTUnwrap(window.layer.superlayer)
+    let siblings = parent.sublayers
+    let blocker = SecureFieldBlocker()
+
+    XCTAssertTrue(blocker.setEnabled(true))
+    let secureLayer = try XCTUnwrap(window.layer.superlayer)
+    // The private flag iOS sets on content that captures leave out. If this
+    // fails on a new iOS version, the block no longer works there.
+    XCTAssertNotEqual(secureLayer.value(forKey: "disableUpdateMask") as? Int, 0)
+    XCTAssertEqual(window.convert(CGPoint(x: 5, y: 9), to: nil), CGPoint(x: 5, y: 9))
+
+    XCTAssertTrue(blocker.setEnabled(true))
+    XCTAssertTrue(window.layer.superlayer === secureLayer)
+
+    XCTAssertFalse(blocker.setEnabled(false))
+    XCTAssertTrue(window.layer.superlayer === parent)
+    XCTAssertEqual(parent.sublayers, siblings)
+  }
+
+  func testProtectsAgainAfterTheWindowWasMovedBack() throws {
+    let window = try appWindow()
+    let parent = try XCTUnwrap(window.layer.superlayer)
+    let blocker = SecureFieldBlocker()
+    defer { _ = blocker.setEnabled(false) }
+    XCTAssertTrue(blocker.setEnabled(true))
+    parent.addSublayer(window.layer)
+    NotificationCenter.default.post(name: UIScene.didActivateNotification, object: nil)
+    XCTAssertFalse(window.layer.superlayer === parent)
+  }
+}

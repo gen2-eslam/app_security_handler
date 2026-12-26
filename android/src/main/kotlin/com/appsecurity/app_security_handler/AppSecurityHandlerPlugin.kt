@@ -71,7 +71,7 @@ class AppSecurityHandlerPlugin :
         result: MethodChannel.Result,
     ) {
         if (call.method == "setScreenshotBlocking") {
-            screenshotBlocker.setEnabled(call.arguments == true)
+            screenshotBlocker.setEnabled(call.argument<Boolean>("enabled") == true)
             result.success(true)
             return
         }
