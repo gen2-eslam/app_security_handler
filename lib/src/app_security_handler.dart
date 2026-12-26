@@ -1,0 +1,173 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import 'certificate_pinning.dart';
+import 'passcode_status.dart';
+import 'platform/method_channel_security.dart';
+import 'platform/security_platform.dart';
+import 'screen_recording_monitor.dart';
+import 'screen_recording_status.dart';
+import 'screenshot_event.dart';
+import 'screenshot_monitor.dart';
+import 'status_monitor.dart';
+import 'vpn_status.dart';
+
+/// The entry point of the package.
+class AppSecurityHandler {
+  @visibleForTesting
+  AppSecurityHandler.withPlatform(this._platform);
+
+  static final AppSecurityHandler instance = AppSecurityHandler.withPlatform(
+    MethodChannelSecurity(),
+  );
+
+  final SecurityPlatform _platform;
+  late final _vpnMonitor = StatusMonitor<VpnStatus>(
+    check: _platform.checkVpn,
+    nativeEvents: () => _platform.onVpnChanged,
+  );
+  late final _passcodeMonitor = StatusMonitor<PasscodeStatus>(
+    check: _platform.checkPasscode,
+  );
+  late final _screenshotMonitor = ScreenshotMonitor(_platform);
+  late final _screenRecordingMonitor = ScreenRecordingMonitor(_platform);
+
+  /// Checks once whether a VPN is running.
+  ///
+  /// The answer is a risk signal, not proof: many people use a VPN for good
+  /// reasons, and a VPN on the router cannot be seen from the device.
+  ///
+  /// Throws a `MissingPluginException` on platforms other than Android and iOS.
+  Future<VpnStatus> checkVpn() => _platform.checkVpn();
+
+  /// Emits the current status to the first listener, then every change.
+  ///
+  /// It also checks again each time the app returns from the background, so a
+  /// VPN turned on while the app was away is reported. The same status is never
+  /// emitted twice in a row.
+  ///
+  /// This is a broadcast stream, so a listener that joins later only gets the
+  /// next change. Call [checkVpn] for the current status. Monitoring
+  /// stops when the last listener cancels.
+  Stream<VpnStatus> get onVpnChanged => _vpnMonitor.stream;
+
+  /// Checks once whether the device has a passcode, PIN, pattern or password.
+  ///
+  /// It never asks the user to authenticate.
+  ///
+  /// Throws a `MissingPluginException` on platforms other than Android and iOS.
+  Future<PasscodeStatus> checkPasscode() => _platform.checkPasscode();
+
+  /// Emits the current passcode status to the first listener, then every
+  /// change.
+  ///
+  /// Optional: nothing is checked until you listen. Android and iOS do not
+  /// announce passcode changes, so it checks again each time the app returns
+  /// from the background. The same status is never emitted twice in a row.
+  ///
+  /// This is a broadcast stream, so a listener that joins later only gets the
+  /// next change. Call [checkPasscode] for the current status.
+  Stream<PasscodeStatus> get onPasscode => _passcodeMonitor.stream;
+
+  /// Emits [ScreenshotEvent.taken] each time the user takes a screenshot of the
+  /// app.
+  ///
+  /// It works on iOS and on Android 14 or later. Older Android versions emit
+  /// [ScreenshotEvent.unsupported] once to every listener, so do not take
+  /// silence there to mean that nothing was captured.
+  ///
+  /// The event arrives after the screenshot exists and does not include the
+  /// image. Android only reports screenshots taken with the hardware buttons,
+  /// and tells the user that the app detected it. Nothing is watched until you
+  /// listen.
+  ///
+  /// The stream emits an error if Android refuses to report screenshots.
+  Stream<ScreenshotEvent> get onScreenshot => _screenshotMonitor.stream;
+
+  /// Blocks screenshots and screen recording of the app, or allows them again.
+  ///
+  /// Returns true on Android, where it works on every version, and false on
+  /// iOS, which has no public API for it. The setting covers the whole Flutter
+  /// activity and lasts until you change it, so turn it off when the user
+  /// leaves the sensitive screen.
+  ///
+  /// Throws a `MissingPluginException` on platforms other than Android and iOS.
+  Future<bool> setScreenshotBlocking({required bool enabled}) =>
+      _platform.setScreenshotBlocking(enabled);
+
+  /// Emits whether the app is being recorded: the current status to every new
+  /// listener, then each change.
+  ///
+  /// It works on iOS and on Android 15 or later. Older Android versions emit
+  /// [ScreenRecordingStatus.unsupported], so do not take silence there to mean
+  /// that nothing is recorded.
+  ///
+  /// iOS reports every capture of the screen, including mirroring such as
+  /// AirPlay. Android reports whether this app is visible in the recording.
+  /// Nothing is watched until you listen.
+  ///
+  /// This only reports. To hide the content, use [setScreenshotBlocking] on
+  /// Android and [setScreenRecordingCover] on iOS.
+  ///
+  /// The stream emits an error if Android refuses to report recordings.
+  Stream<ScreenRecordingStatus> get onScreenRecording =>
+      _screenRecordingMonitor.stream;
+
+  /// Covers the app with a black window on iOS while the screen is recorded or
+  /// mirrored, or stops doing so.
+  ///
+  /// Returns true on iOS and false on Android, where [setScreenshotBlocking]
+  /// already makes recordings black.
+  ///
+  /// The cover closes the keyboard when it appears.
+  ///
+  /// The user sees the black window too, until the recording stops. The first
+  /// moment of a recording can still show the content, and screenshots are not
+  /// blocked. It works without listening to [onScreenRecording], and lasts
+  /// until you change it, so turn it off when the user leaves the sensitive
+  /// screen.
+  ///
+  /// Throws a `MissingPluginException` on platforms other than Android and iOS.
+  Future<bool> setScreenRecordingCover({required bool enabled}) =>
+      _platform.setScreenRecordingCover(enabled);
+
+  /// Creates an [HttpClient] that checks the server before any request data is
+  /// sent.
+  ///
+  /// Both checks are optional. Without them you get an ordinary [HttpClient].
+  ///
+  /// * [pins] checks the server's own key. It maps each host name to the base64
+  ///   SHA-256 hashes of its accepted public keys. Use it when you control the
+  ///   server's private key, and give each host a backup pin, or a key change
+  ///   locks out every installed app.
+  /// * [authorities] checks who issued the certificate, so the server's key can
+  ///   change. It maps each host name to the root certificates to accept, as
+  ///   PEM text that can hold several certificates. Use it when a CDN such as
+  ///   Cloudflare manages the certificate, and include every authority the CDN
+  ///   can use. It is weaker: any certificate those authorities issue for the
+  ///   host is accepted.
+  ///
+  /// A host can be in either map. A host in both must pass both checks.
+  ///
+  /// With either map set, the client only connects over https to the listed
+  /// hosts, and it does not use a proxy. Blocked requests fail with a
+  /// `HandshakeException`, or its subclass `CertificatePinningException` when
+  /// the reason is not the certificate chain. Do not replace the
+  /// `connectionFactory` of the returned client, because that removes the
+  /// checks.
+  ///
+  /// Pass a [context] to trust a private certificate authority. It cannot be
+  /// combined with [authorities].
+  ///
+  /// Throws an [ArgumentError] if a map is empty or contains an invalid value.
+  static HttpClient pinnedHttpClient({
+    Map<String, Set<String>>? pins,
+    Map<String, String>? authorities,
+    SecurityContext? context,
+  }) => createPinnedHttpClient(
+    pins: pins,
+    authorities: authorities,
+    context: context,
+  );
+}

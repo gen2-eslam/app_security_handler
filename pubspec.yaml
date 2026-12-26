@@ -1,0 +1,28 @@
+name: app_security_handler
+description: "Runtime security checks for Flutter apps, starting with VPN detection on Android and iOS."
+version: 0.0.1
+homepage:
+
+environment:
+  sdk: ^3.13.5
+  flutter: ">=3.3.0"
+
+dependencies:
+  crypto: ^3.0.0
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  dio: ^5.0.0
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.appsecurity.app_security_handler
+        pluginClass: AppSecurityHandlerPlugin
+      ios:
+        pluginClass: AppSecurityHandlerPlugin

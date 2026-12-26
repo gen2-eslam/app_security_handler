@@ -1,0 +1,156 @@
+package com.appsecurity.app_security_handler
+
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Context
+import android.net.ConnectivityManager
+import com.appsecurity.app_security_handler.detectors.ObservableThreatDetector
+import com.appsecurity.app_security_handler.detectors.PasscodeDetector
+import com.appsecurity.app_security_handler.detectors.ThreatDetector
+import com.appsecurity.app_security_handler.detectors.VpnDetector
+import com.appsecurity.app_security_handler.recording.ScreenRecordingDetector
+import com.appsecurity.app_security_handler.screenshots.ScreenshotBlocker
+import com.appsecurity.app_security_handler.screenshots.ScreenshotDetector
+import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.embedding.engine.plugins.activity.ActivityAware
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+
+/** Passes calls from Dart to the detectors. It holds no detection logic. */
+class AppSecurityHandlerPlugin :
+    FlutterPlugin,
+    ActivityAware,
+    MethodChannel.MethodCallHandler {
+    private lateinit var methodChannel: MethodChannel
+    private var detectors = emptyMap<String, ThreatDetector>()
+    private var eventChannels = emptyMap<ObservableThreatDetector, EventChannel>()
+    private lateinit var screenshotChannel: EventChannel
+    private val screenshotDetector = ScreenshotDetector()
+    private val screenshotBlocker = ScreenshotBlocker()
+    private lateinit var screenRecordingChannel: EventChannel
+    private val screenRecordingDetector = ScreenRecordingDetector()
+
+    override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        val connectivityManager =
+            binding.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE)
+                as ConnectivityManager
+        val keyguardManager =
+            binding.applicationContext.getSystemService(Context.KEYGUARD_SERVICE)
+                as KeyguardManager
+
+        // Register new detectors here.
+        detectors =
+            listOf(
+                VpnDetector(connectivityManager),
+                PasscodeDetector(keyguardManager),
+            ).associateBy { it.id }
+
+        methodChannel = MethodChannel(binding.binaryMessenger, CHANNEL)
+        methodChannel.setMethodCallHandler(this)
+
+        eventChannels =
+            detectors.values.filterIsInstance<ObservableThreatDetector>().associateWith { detector ->
+                EventChannel(binding.binaryMessenger, "$CHANNEL/${detector.id}").apply {
+                    setStreamHandler(DetectorStreamHandler(detector))
+                }
+            }
+
+        screenshotChannel = EventChannel(binding.binaryMessenger, "$CHANNEL/screenshot")
+        screenshotChannel.setStreamHandler(ScreenshotStreamHandler(screenshotDetector))
+
+        screenRecordingChannel = EventChannel(binding.binaryMessenger, "$CHANNEL/screenRecording")
+        screenRecordingChannel.setStreamHandler(
+            ScreenRecordingStreamHandler(screenRecordingDetector),
+        )
+    }
+
+    override fun onMethodCall(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        if (call.method == "setScreenshotBlocking") {
+            screenshotBlocker.setEnabled(call.arguments == true)
+            result.success(true)
+            return
+        }
+        if (call.method == "setScreenRecordingCover") {
+            // FLAG_SECURE already makes recordings black, so there is no cover here.
+            result.success(false)
+            return
+        }
+        val detector = if (call.method == "check") detectors[call.arguments] else null
+        if (detector == null) result.notImplemented() else result.success(detector.check().toMap())
+    }
+
+    override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        methodChannel.setMethodCallHandler(null)
+        eventChannels.forEach { (detector, channel) ->
+            channel.setStreamHandler(null)
+            detector.stop()
+        }
+        screenshotChannel.setStreamHandler(null)
+        screenshotDetector.stop()
+        screenRecordingChannel.setStreamHandler(null)
+        screenRecordingDetector.stop()
+    }
+
+    override fun onAttachedToActivity(binding: ActivityPluginBinding) = setActivity(binding.activity)
+
+    override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) =
+        setActivity(binding.activity)
+
+    override fun onDetachedFromActivityForConfigChanges() = setActivity(null)
+
+    override fun onDetachedFromActivity() = setActivity(null)
+
+    private fun setActivity(activity: Activity?) {
+        screenshotDetector.setActivity(activity)
+        screenshotBlocker.setActivity(activity)
+        screenRecordingDetector.setActivity(activity)
+    }
+
+    private class DetectorStreamHandler(
+        private val detector: ObservableThreatDetector,
+    ) : EventChannel.StreamHandler {
+        override fun onListen(
+            arguments: Any?,
+            events: EventChannel.EventSink,
+        ) = detector.start { events.success(it.toMap()) }
+
+        override fun onCancel(arguments: Any?) = detector.stop()
+    }
+
+    private class ScreenshotStreamHandler(
+        private val detector: ScreenshotDetector,
+    ) : EventChannel.StreamHandler {
+        override fun onListen(
+            arguments: Any?,
+            events: EventChannel.EventSink,
+        ) = detector.start(
+            onEvent = { events.success(it.wireName) },
+            onError = { events.error("screenshot_detection_failed", it.message, null) },
+        )
+
+        override fun onCancel(arguments: Any?) = detector.stop()
+    }
+
+    private class ScreenRecordingStreamHandler(
+        private val detector: ScreenRecordingDetector,
+    ) : EventChannel.StreamHandler {
+        override fun onListen(
+            arguments: Any?,
+            events: EventChannel.EventSink,
+        ) = detector.start(
+            onStatus = { events.success(it.wireName) },
+            onError = { events.error("screen_recording_detection_failed", it.message, null) },
+        )
+
+        override fun onCancel(arguments: Any?) = detector.stop()
+    }
+
+    private companion object {
+        const val CHANNEL = "app_security_handler"
+    }
+}

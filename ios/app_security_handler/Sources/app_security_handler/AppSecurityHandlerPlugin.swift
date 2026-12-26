@@ -1,0 +1,84 @@
+import Flutter
+
+/// Passes calls from Dart to the detectors. It holds no detection logic.
+public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
+  private static let channelName = "app_security_handler"
+
+  private let detectors: [String: ThreatDetector]
+  private let screenRecordingCover = ScreenRecordingCover()
+
+  init(detectors: [ThreatDetector]) {
+    self.detectors = Dictionary(uniqueKeysWithValues: detectors.map { ($0.id, $0) })
+  }
+
+  public static func register(with registrar: FlutterPluginRegistrar) {
+    // Register new detectors here.
+    let detectors: [ThreatDetector] = [VpnDetector(), PasscodeDetector()]
+
+    let channel = FlutterMethodChannel(
+      name: channelName, binaryMessenger: registrar.messenger())
+    let plugin = AppSecurityHandlerPlugin(detectors: detectors)
+    registrar.addMethodCallDelegate(plugin, channel: channel)
+    // Flutter only calls detachFromEngine on a published plugin.
+    registrar.publish(plugin)
+
+    for case let detector as ObservableThreatDetector in detectors {
+      FlutterEventChannel(
+        name: "\(channelName)/\(detector.id)", binaryMessenger: registrar.messenger()
+      ).setStreamHandler(DetectorStreamHandler(detector))
+    }
+
+    FlutterEventChannel(
+      name: "\(channelName)/screenshot", binaryMessenger: registrar.messenger()
+    ).setStreamHandler(ScreenshotDetector())
+
+    FlutterEventChannel(
+      name: "\(channelName)/screenRecording", binaryMessenger: registrar.messenger()
+    ).setStreamHandler(ScreenRecordingDetector())
+  }
+
+  public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    if call.method == "setScreenshotBlocking" {
+      // iOS has no public API for this, so tell Dart that nothing is blocked.
+      result(false)
+      return
+    }
+    if call.method == "setScreenRecordingCover" {
+      screenRecordingCover.setEnabled(call.arguments as? Bool == true)
+      result(true)
+      return
+    }
+    guard call.method == "check",
+      let id = call.arguments as? String,
+      let detector = detectors[id]
+    else {
+      result(FlutterMethodNotImplemented)
+      return
+    }
+    result(detector.check().asMap)
+  }
+
+  public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+    screenRecordingCover.setEnabled(false)
+  }
+}
+
+private final class DetectorStreamHandler: NSObject, FlutterStreamHandler {
+  private let detector: ObservableThreatDetector
+
+  init(_ detector: ObservableThreatDetector) {
+    self.detector = detector
+  }
+
+  func onListen(
+    withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink
+  ) -> FlutterError? {
+    detector.start { events($0.asMap) }
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    detector.stop()
+    return nil
+  }
+}
