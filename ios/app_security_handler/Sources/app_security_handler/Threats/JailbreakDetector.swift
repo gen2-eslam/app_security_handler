@@ -25,8 +25,11 @@ final class JailbreakDetector: ThreatDetector {
   func check() -> DetectionResult {
     // The Simulator shows the files of the Mac.
     if onSimulator { return .unknown("simulator") }
-    var findings = Self.files.filter(probe.exists).map { "file:\($0)" }
+    var findings = Self.files.filter(probe.exists).map {
+      (probe.existsInLibrary($0) ? "file:" : "hidden:") + $0
+    }
     if probe.canWriteOutsideSandbox() { findings.append("sandbox") }
+    if probe.isSystemWritable() { findings.append("volume:writable") }
     if probe.loadedLibraries().contains(where: { $0.contains("/var/jb/") }) {
       findings.append("library:/var/jb")
     }

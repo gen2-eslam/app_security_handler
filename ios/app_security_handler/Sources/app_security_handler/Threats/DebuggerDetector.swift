@@ -1,18 +1,40 @@
 import Darwin
 
+#if canImport(app_security_handler_native)
+  import app_security_handler_native
+#endif
+
 /// Finds an attached debugger, such as the one Xcode attaches.
+///
+/// iOS also remembers that it had to accept changed code in this process. A debugger
+/// needs that, and so do most jailbreaks to put their libraries into apps.
 final class DebuggerDetector: ThreatDetector {
   let id = "debugger"
 
   private let readFlags: () -> Int32?
 
-  init(readFlags: @escaping () -> Int32? = DebuggerDetector.processFlags) {
+  private let acceptsChangedCode: () -> Bool
+
+  init(
+    readFlags: @escaping () -> Int32? = DebuggerDetector.processFlags,
+    acceptsChangedCode: @escaping () -> Bool = DebuggerDetector.acceptsChangedCode
+  ) {
     self.readFlags = readFlags
+    self.acceptsChangedCode = acceptsChangedCode
   }
 
   func check() -> DetectionResult {
-    guard let flags = readFlags() else { return .unknown() }
-    return DetectionResult(findings: flags & P_TRACED != 0 ? ["native"] : [])
+    let flags = readFlags()
+    var findings = (flags ?? 0) & P_TRACED != 0 ? ["native"] : []
+    if acceptsChangedCode() { findings.append("changedCodeAllowed") }
+    if findings.isEmpty && flags == nil { return .unknown() }
+    return DetectionResult(findings: findings)
+  }
+
+  static func acceptsChangedCode() -> Bool {
+    let debugged: UInt32 = 0x1000_0000
+    var flags: UInt32 = 0
+    return ash_signing_flags(&flags) && flags & debugged != 0
   }
 
   static func processFlags() -> Int32? {

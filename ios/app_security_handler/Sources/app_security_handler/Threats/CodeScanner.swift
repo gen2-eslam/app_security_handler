@@ -41,6 +41,27 @@ enum CodeScanner {
     return hasRegions ? names : nil
   }
 
+  /// Whether code at this address was made in memory. False for data.
+  static func isGenerated(_ address: vm_address_t) -> Bool {
+    var start = address
+    var size: vm_size_t = 0
+    var depth: natural_t = 100
+    var info = vm_region_submap_info_64()
+    var count = mach_msg_type_number_t(
+      MemoryLayout<vm_region_submap_info_64>.size / MemoryLayout<natural_t>.size)
+    let result = withUnsafeMutablePointer(to: &info) {
+      $0.withMemoryRebound(to: Int32.self, capacity: Int(count)) {
+        vm_region_recurse_64(mach_task_self_, &start, &size, &depth, $0, &count)
+      }
+    }
+    // The answer is the next region if there is none at the address.
+    guard result == KERN_SUCCESS, start <= address,
+      info.protection & VM_PROT_EXECUTE != 0, info.external_pager == 0
+    else { return false }
+    let page = address & ~vm_address_t(vm_page_size - 1)
+    return firstWrittenPage(from: page, size: vm_page_size) != nil
+  }
+
   private static func firstWrittenPage(from start: vm_address_t, size: vm_size_t) -> vm_address_t? {
     stride(from: start, to: start + size, by: Int(vm_page_size)).first { page in
       var flags: integer_t = 0

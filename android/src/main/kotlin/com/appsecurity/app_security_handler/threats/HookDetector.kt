@@ -7,7 +7,8 @@ import com.appsecurity.app_security_handler.detectors.ThreatDetector
  * Looks for hooking frameworks inside this process, such as Frida and LSPosed.
  *
  * Most checks look for known names, which a changed version can avoid. The code
- * check does not need a name: it compares the code in memory with its file.
+ * check does not need a name: it compares the code in memory with its file. Nor
+ * does the function check: it finds functions that now lead to other code.
  */
 internal class HookDetector(
     private val probe: DeviceProbe,
@@ -27,6 +28,7 @@ internal class HookDetector(
                 }
                 if (probe.openFiles().any { file -> PIPES.any { it in file } }) add("pipe")
                 modifiedCode.orEmpty().forEach { add("code:$it") }
+                addAll(probe.changedFunctions())
                 CLASSES.filter(probe::hasClass).forEach { add("class:$it") }
                 if (probe.isLocalPortOpen(FRIDA_PORT)) add("port:$FRIDA_PORT")
             }

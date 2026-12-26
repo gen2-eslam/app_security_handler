@@ -27,6 +27,9 @@ internal class RootDetector(
                 if (probe.property("ro.debuggable") == "1") add("property:ro.debuggable")
                 if (probe.property("ro.secure") == "0") add("property:ro.secure")
                 if (probe.lines("/proc/self/mounts").orEmpty().any(::isRootMount)) add("mount")
+                if (probe.lines("/proc/self/mounts").orEmpty().any(::hidesCertificates)) {
+                    add("mount:cacerts")
+                }
                 // Only root can turn it off, and apps cannot read this while it is on.
                 if (probe.lines("/sys/fs/selinux/enforce")?.firstOrNull() == "0") {
                     add("selinux:off")
@@ -38,6 +41,10 @@ internal class RootDetector(
         val source = line.substringBefore(' ').lowercase()
         return source in ROOT_MOUNT_SOURCES || "/data/adb/" in line
     }
+
+    /** Tools that read encrypted traffic put their own certificates over Android's. */
+    private fun hidesCertificates(line: String): Boolean =
+        line.split(' ').getOrNull(1) in CERTIFICATE_FOLDERS
 
     companion object {
         private val SU_FOLDERS =
@@ -60,6 +67,8 @@ internal class RootDetector(
                 "eu.chainfire.supersu", "com.koushikdutta.superuser",
                 "com.noshufou.android.su", "com.thirdparty.superuser",
             )
+        private val CERTIFICATE_FOLDERS =
+            setOf("/system/etc/security/cacerts", "/apex/com.android.conscrypt/cacerts")
         private val ROOT_MOUNT_SOURCES = setOf("magisk", "ksu", "kernelsu", "apatch")
     }
 }

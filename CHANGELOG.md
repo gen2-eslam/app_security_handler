@@ -19,6 +19,10 @@
   downloads Google's list of revoked attestation keys.
 * Find hooks without a known name by checking for code that was changed in memory,
   and read the system with direct system calls on Android, in C++.
+* Find functions that were replaced without a change to their code, read the signature
+  from the APK or the iOS app itself, and find TrollStore, hidden libraries and
+  certificates mounted over those of Android. Code made in memory is no longer enough
+  to report `hooks` on iOS.
 * Add `onSecurityEvent`, one stream with the results of all the checks.
 * Add optional server verification with Play Integrity and App Attest through
   `SecurityConfig.serverVerification`, and `ThreatStatus.source`.

@@ -7,13 +7,16 @@ final class AppIntegrityDetector: ConfigurableThreatDetector {
 
   private let bundleId: String?
   private let readTeamId: () -> String?
+  private let readSignature: () -> Set<String>?
 
   init(
     bundleId: String? = Bundle.main.bundleIdentifier,
-    readTeamId: @escaping () -> String? = AppIntegrityDetector.signingTeamId
+    readTeamId: @escaping () -> String? = AppIntegrityDetector.signingTeamId,
+    readSignature: @escaping () -> Set<String>? = CodeSignature.teamIds
   ) {
     self.bundleId = bundleId
     self.readTeamId = readTeamId
+    self.readSignature = readSignature
   }
 
   func check(config: [String: Any]) -> DetectionResult {
@@ -27,6 +30,11 @@ final class AppIntegrityDetector: ConfigurableThreatDetector {
       findings.append("bundle:\(bundleId ?? "none")")
     }
     if let team, team != expectedTeam { findings.append("team:\(team)") }
+    if let expectedTeam {
+      for signer in (readSignature() ?? []).sorted() where signer != expectedTeam {
+        findings.append("signature:\(signer.isEmpty ? "none" : signer)")
+      }
+    }
     if findings.isEmpty && expectedTeam != nil && team == nil { return .unknown() }
     return DetectionResult(findings: findings)
   }

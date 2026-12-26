@@ -1,5 +1,8 @@
 package com.appsecurity.app_security_handler.threats
 
+import java.lang.reflect.Method
+import java.lang.reflect.Modifier
+
 /**
  * Reads the system without the functions of Java and libc, which hooking tools
  * replace to hide themselves. See native_probe.cpp.
@@ -8,6 +11,14 @@ internal class NativeProbe private constructor() : DeviceProbe() {
     override fun exists(path: String): Boolean = nativeExists(path)
 
     override fun lines(path: String): List<String>? = nativeRead(path)?.toLines()
+
+    override fun fileSize(path: String): Long? = nativeFileSize(path).takeIf { it > 0 }
+
+    override fun readAt(
+        path: String,
+        offset: Long,
+        size: Int,
+    ): ByteArray? = nativeReadAt(path, offset, size)
 
     override fun threadNames(): List<String> =
         nativeFolder("/proc/self/task")?.toLines().orEmpty().mapNotNull {
@@ -18,18 +29,76 @@ internal class NativeProbe private constructor() : DeviceProbe() {
 
     override fun modifiedCode(): List<String>? = nativeModifiedCode()?.toLines()
 
+    override fun changedFunctions(): List<String> {
+        val methods = watchedMethods()
+        val samples = Math::class.java.declaredMethods
+        return nativeChangedTables()?.toLines().orEmpty().map { "table:$it" } +
+            nativeChangedMethods(methods.toTypedArray(), samples).map { index ->
+                methods[index].let { "method:${it.declaringClass.simpleName}.${it.name}" }
+            }
+    }
+
     private fun ByteArray.toLines() = decodeToString().lines().dropLastWhile(String::isEmpty)
 
     private external fun nativeExists(path: String): Boolean
 
     private external fun nativeRead(path: String): ByteArray?
 
+    private external fun nativeFileSize(path: String): Long
+
+    private external fun nativeReadAt(
+        path: String,
+        offset: Long,
+        size: Int,
+    ): ByteArray?
+
     /** The entries of a folder. A link is replaced by its target. */
     private external fun nativeFolder(path: String): ByteArray?
 
     private external fun nativeModifiedCode(): ByteArray?
 
+    private external fun nativeChangedTables(): ByteArray?
+
+    private external fun nativeChangedMethods(
+        methods: Array<Method>,
+        samples: Array<Method>,
+    ): IntArray
+
     companion object {
+        /** Methods that hooking tools often replace, to hide or to get past a check. */
+        private fun watchedMethods(): List<Method> =
+            listOf(
+                "android.app.ApplicationPackageManager" to "getPackageInfo",
+                "android.app.ApplicationPackageManager" to "getInstallerPackageName",
+                "android.app.ApplicationPackageManager" to "getInstallSourceInfo",
+                "android.app.KeyguardManager" to "isDeviceSecure",
+                "android.hardware.biometrics.BiometricPrompt" to "authenticate",
+                "android.location.Location" to "isFromMockProvider",
+                "android.location.Location" to "isMock",
+                "android.os.Debug" to "isDebuggerConnected",
+                "android.provider.Settings\$Global" to "getString",
+                "android.provider.Settings\$Secure" to "getString",
+                "android.view.Window" to "setFlags",
+                "java.io.File" to "exists",
+                "java.lang.Runtime" to "exec",
+                "java.security.KeyStore" to "getCertificateChain",
+                "java.security.MessageDigest" to "digest",
+                "java.security.Signature" to "sign",
+                "javax.crypto.Cipher" to "doFinal",
+                "javax.net.ssl.SSLContext" to "init",
+            ).groupBy({ it.first }, { it.second }).flatMap { (name, methods) ->
+                try {
+                    Class.forName(name).declaredMethods.filter {
+                        it.name in methods && !Modifier.isAbstract(it.modifiers)
+                    }
+                } catch (_: ReflectiveOperationException) {
+                    emptyList()
+                } catch (_: LinkageError) {
+                    // A type that this Android version does not have.
+                    emptyList()
+                }
+            }
+
         /** Without the library, the checks read the system through Java. */
         fun create(): DeviceProbe =
             try {

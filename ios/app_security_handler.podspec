@@ -13,7 +13,8 @@ Runtime security checks for Flutter apps, starting with VPN detection.
   s.license          = { :file => '../LICENSE' }
   s.author           = { 'Your Company' => 'email@example.com' }
   s.source           = { :path => '.' }
-  s.source_files = 'app_security_handler/Sources/app_security_handler/**/*'
+  s.source_files = 'app_security_handler/Sources/**/*.{swift,h,c}'
+  s.public_header_files = 'app_security_handler/Sources/app_security_handler_native/include/*.h'
   s.dependency 'Flutter'
   s.platform = :ios, '18.0'
 

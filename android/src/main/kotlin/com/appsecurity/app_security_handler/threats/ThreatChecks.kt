@@ -75,7 +75,16 @@ internal class ThreatChecks(
                         context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0,
                     ) { Debug.isDebuggerConnected() || Debug.waitingForDebugger() },
                     EmulatorDetector(probe),
-                    AppIntegrityDetector(name) {
+                    AppIntegrityDetector(
+                        name,
+                        {
+                            AppIntegrityDetector.fileHashes(
+                                probe,
+                                context.applicationInfo.sourceDir,
+                                name,
+                            )
+                        },
+                    ) {
                         AppIntegrityDetector.certificateHashes(packages, name)
                     },
                     UnofficialStoreDetector { UnofficialStoreDetector.installerOf(packages, name) },

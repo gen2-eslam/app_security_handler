@@ -15,9 +15,11 @@ let package = Package(
         .package(name: "FlutterFramework", path: "../FlutterFramework")
     ],
     targets: [
+        .target(name: "app_security_handler_native"),
         .target(
             name: "app_security_handler",
             dependencies: [
+                "app_security_handler_native",
                 .product(name: "FlutterFramework", package: "FlutterFramework")
             ],
             resources: [

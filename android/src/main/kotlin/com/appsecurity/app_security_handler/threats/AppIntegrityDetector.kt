@@ -7,9 +7,15 @@ import android.util.Base64
 import com.appsecurity.app_security_handler.detectors.DetectionResult
 import java.security.MessageDigest
 
-/** Compares the package name and signing certificate with the expected ones. */
+/**
+ * Compares the package name and signing certificate with the expected ones.
+ *
+ * [readFileHashes] reads the certificate from the APK itself, because a changed
+ * copy of the app can make Android's answer look right.
+ */
 internal class AppIntegrityDetector(
     private val packageName: String,
+    private val readFileHashes: () -> Set<String> = { emptySet() },
     private val readCertificateHashes: () -> Set<String>,
 ) : ConfigurableThreatDetector {
     override val id = "appIntegrity"
@@ -27,6 +33,9 @@ internal class AppIntegrityDetector(
                     add("package:$packageName")
                 }
                 hashes.filter { it !in expectedHashes }.forEach { add("certificate:$it") }
+                if (expectedHashes.isNotEmpty()) {
+                    readFileHashes().filter { it !in expectedHashes }.forEach { add("apk:$it") }
+                }
             }
         return if (findings.isEmpty() && expectedHashes.isNotEmpty() && hashes.isEmpty()) {
             unknown()
@@ -49,10 +58,36 @@ internal class AppIntegrityDetector(
                         .getPackageInfo(packageName, PackageManager.GET_SIGNATURES).signatures
                 }
             return signatures.orEmpty().map {
-                val hash = MessageDigest.getInstance("SHA-256").digest(it.toByteArray())
-                Base64.encodeToString(hash, Base64.NO_WRAP)
+                hash(it.toByteArray())
             }.toSet()
         }
+
+        /** The hashes of the APK files that this process runs. */
+        fun fileHashes(
+            probe: DeviceProbe,
+            sourcePath: String,
+            packageName: String,
+        ): Set<String> {
+            val signature = ApkSignature(probe, Build.VERSION.SDK_INT)
+            return apkPaths(probe.lines("/proc/self/maps").orEmpty(), sourcePath, packageName)
+                .flatMap(signature::certificates).map(::hash).toSet()
+        }
+
+        /** Not only [sourcePath], because a hook can change that too. */
+        fun apkPaths(
+            maps: List<String>,
+            sourcePath: String,
+            packageName: String,
+        ): Set<String> =
+            maps.map { '/' + it.substringAfter('/', "") }.filter {
+                it.startsWith("/data/app/") && it.endsWith("/base.apk") && "/$packageName-" in it
+            }.toSet() + sourcePath
+
+        private fun hash(certificate: ByteArray): String =
+            Base64.encodeToString(
+                MessageDigest.getInstance("SHA-256").digest(certificate),
+                Base64.NO_WRAP,
+            )
 
         @TargetApi(Build.VERSION_CODES.P)
         private fun currentSigners(

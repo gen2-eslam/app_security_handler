@@ -29,6 +29,7 @@ private class FakeProbe(
     private val classes: Set<String> = emptySet(),
     private val openFiles: List<String> = emptyList(),
     private val modifiedCode: List<String>? = emptyList(),
+    private val changedFunctions: List<String> = emptyList(),
 ) : DeviceProbe() {
     override fun exists(path: String) = path in files
 
@@ -45,6 +46,8 @@ private class FakeProbe(
     override fun openFiles() = openFiles
 
     override fun modifiedCode() = modifiedCode
+
+    override fun changedFunctions() = changedFunctions
 
     companion object {
         val CLEAN =
@@ -106,7 +109,23 @@ internal class ThreatDetectorsTest {
             detected("pipe"),
             HookDetector(FakeProbe(openFiles = listOf("/data/local/tmp/re.frida/linjector-1"))).check(),
         )
+        assertEquals(
+            detected("table:libart.so"),
+            HookDetector(FakeProbe(changedFunctions = listOf("table:libart.so"))).check(),
+        )
         assertEquals(UNKNOWN, HookDetector(FakeProbe(modifiedCode = null)).check().state)
+    }
+
+    @Test
+    fun `root is found by certificates mounted over those of Android`() {
+        fun check(line: String) =
+            root(FakeProbe(contents = mapOf("/proc/self/mounts" to listOf(line))))
+        val options = "tmpfs rw,seclabel,relatime 0 0"
+        assertEquals(
+            detected("mount:cacerts"),
+            check("tmpfs /system/etc/security/cacerts $options"),
+        )
+        assertEquals(clean, check("tmpfs /apex $options"))
     }
 
     @Test
@@ -188,12 +207,15 @@ internal class ThreatDetectorsTest {
         fun check(
             config: Map<String, Any>,
             hashes: Set<String> = setOf("good"),
-        ) = AppIntegrityDetector("com.app") { hashes }.check(config)
+            fileHashes: Set<String> = setOf("good"),
+        ) = AppIntegrityDetector("com.app", { fileHashes }) { hashes }.check(config)
         val expected =
             mapOf("androidPackageName" to "com.app", "androidCertificateHashes" to listOf("good"))
         assertEquals(clean, check(expected))
         assertEquals(detected("certificate:bad"), check(expected, setOf("bad")))
         assertEquals(detected("certificate:bad"), check(expected, setOf("good", "bad")))
+        assertEquals(detected("apk:bad"), check(expected, fileHashes = setOf("bad")))
+        assertEquals(clean, check(expected, fileHashes = emptySet()))
         assertEquals(UNKNOWN, check(expected, emptySet()).state)
         assertEquals(detected("package:com.app"), check(expected + ("androidPackageName" to "com.b")))
         assertEquals(UNKNOWN, check(emptyMap()).state)

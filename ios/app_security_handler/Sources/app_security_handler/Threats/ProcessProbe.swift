@@ -2,13 +2,42 @@ import Darwin
 import Foundation
 import MachO
 
+// CocoaPods puts everything in one module.
+#if canImport(app_security_handler_native)
+  import app_security_handler_native
+#endif
+
 /// What the checks read from the system. Tests replace it.
 struct ProcessProbe {
+  /// Asks the kernel directly.
+  var exists: (String) -> Bool = { ash_file_exists($0) }
+
+  /// Asks through the system library, where a tool that hides files can change the answer.
+  ///
   /// `access`, because Apple wants a declared reason for `stat`.
-  var exists: (String) -> Bool = { access($0, F_OK) == 0 }
+  var existsInLibrary: (String) -> Bool = { access($0, F_OK) == 0 }
 
   var loadedLibraries: () -> [String] = {
     (0..<_dyld_image_count()).compactMap { _dyld_get_image_name($0).map { String(cString: $0) } }
+  }
+
+  /// Libraries that the loader has but leaves out of the list that apps get.
+  var hiddenLibraries: () -> [String] = LibraryList.hidden
+
+  var threadNames: () -> [String] = ThreadList.names
+
+  /// Whether iOS mounted its own files so that they can be changed. It never does.
+  var isSystemWritable: () -> Bool = {
+    // Not `statfs`, because Apple wants a declared reason for it.
+    let count = getfsstat(nil, 0, MNT_NOWAIT)
+    guard count > 0 else { return false }
+    var volumes = Array<statfs>(repeating: statfs(), count: Int(count))
+    let found = getfsstat(
+      &volumes, Int32(volumes.count * MemoryLayout<statfs>.stride), MNT_NOWAIT)
+    return volumes.prefix(max(0, Int(found))).contains { volume in
+      withUnsafeBytes(of: volume.f_mntonname) { $0[0] == UInt8(ascii: "/") && $0[1] == 0 }
+        && volume.f_flags & UInt32(MNT_RDONLY) == 0
+    }
   }
 
   /// Code that was changed or made in memory, or nil if that cannot be checked.
@@ -20,6 +49,9 @@ struct ProcessProbe {
       return CodeScanner.scan()
     #endif
   }
+
+  /// Functions that now lead to a jailbreak's library or to code made in memory.
+  var changedFunctions: () -> [String] = FunctionScanner.scan
 
   /// Whether the app can write where the sandbox forbids it.
   var canWriteOutsideSandbox: () -> Bool = {

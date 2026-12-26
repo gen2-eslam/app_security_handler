@@ -11,6 +11,8 @@ final class HookDetector: ThreatDetector {
     "libhooker", "ellekit", "tweakinject", "tweakloader", "sslkillswitch", "systemhook",
   ]
 
+  private static let threads = ["gum-js-loop", "pool-frida", "frida-"]
+
   private let probe: ProcessProbe
 
   init(probe: ProcessProbe = ProcessProbe()) {
@@ -21,9 +23,18 @@ final class HookDetector: ThreatDetector {
     let loaded = probe.loadedLibraries().map { $0.lowercased() }
     var findings = Self.libraries.filter { name in loaded.contains { $0.contains(name) } }
       .map { "library:\($0)" }
+    let threads = probe.threadNames()
+    findings += Self.threads.filter { name in threads.contains { $0.hasPrefix(name) } }
+      .map { "thread:\($0)" }
+    findings += probe.hiddenLibraries().map { "hidden:\($0)" }
     if probe.isLocalPortOpen(Self.fridaPort) { findings.append("port:\(Self.fridaPort)") }
     let modifiedCode = probe.modifiedCode()
-    findings += (modifiedCode ?? []).map { "code:\($0)" }
+    findings += (modifiedCode ?? []).filter { $0 != "generated" }.map { "code:\($0)" }
+    findings += probe.changedFunctions()
+    // iOS itself can make code in memory, so that alone is no proof.
+    if !findings.isEmpty, modifiedCode?.contains("generated") == true {
+      findings.append("code:generated")
+    }
     if findings.isEmpty && modifiedCode == nil { return .unknown() }
     return DetectionResult(findings: findings)
   }

@@ -396,9 +396,19 @@ signals instead of blocking the user on it alone.
 - Tools that hide root, a jailbreak or Frida can defeat these checks. For strong
   proof, use [server verification](#server-verification-optional) too.
 - `code:` in the details of `hooks` means that code in memory differs from its file,
-  for example `code:libc.so`. That finds hooks of tools without a known name. It does
-  not find hooks that change only data, such as those of plain Java methods or
-  function tables, and a tool in the kernel can hide the change.
+  for example `code:libc.so`. That finds hooks of tools without a known name. A tool
+  in the kernel can hide the change.
+- `table:` and `method:` in the details of `hooks` mean that a function now leads to
+  other code, for example `method:File.exists`. Only some Java and Objective-C
+  methods are watched. An SDK in your app that hooks functions can cause this too.
+- On iOS, `code:generated` is only reported together with another finding, because
+  iOS itself can make code in memory.
+- `changedCodeAllowed` in the details of `debugger` on iOS means that iOS accepts
+  changed code in the app. A debugger causes that, and so do many jailbreaks.
+- `apk:` in the details of `appIntegrity` is a certificate read from the APK file, and
+  `signature:` is the team in the signature of the iOS app.
+- The iOS checks for TrollStore, hidden files and libraries, and a writable system
+  volume have not been tested on a real device with a jailbreak or TrollStore.
 - Some SDKs change system code themselves, for example to measure performance, and a
   native debugger does so for breakpoints. Test your release build on real devices
   before you block users because of `code:`. On iOS it has only been tested in the

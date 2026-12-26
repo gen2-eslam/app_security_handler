@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <jni.h>
+#include <link.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -15,6 +16,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -92,6 +94,15 @@ class File {
       size -= count;
     }
     return true;
+  }
+
+  // Negative if it is not known.
+  int64_t Size() const {
+#if defined(__LP64__)
+    return Call(__NR_lseek, descriptor_, 0, SEEK_END);
+#else
+    return lseek64(static_cast<int>(descriptor_), 0, SEEK_END);
+#endif
   }
 
  private:
@@ -236,6 +247,141 @@ bool FindModifiedCode(std::vector<std::string>* names) {
   return true;
 }
 
+// Code that belongs to no file, and code from the folders of root tools. Java's own
+// compiler also makes code in memory, but always under these names.
+bool IsForeignCode(const Mapping& mapping) {
+  if (!mapping.is_executable) return false;
+  const std::string& path = mapping.path;
+  if (path.rfind("/data/adb/", 0) == 0 || path.rfind("/data/local/tmp/", 0) == 0) {
+    return true;
+  }
+  for (const char* name : {"jit-cache", "jit-code-cache", "jit-zygote-cache"}) {
+    if (path.find(name) != std::string::npos) return false;
+  }
+  // Such as [vdso], which is from the kernel.
+  if (path[0] == '[' && path.rfind("[anon", 0) != 0) return false;
+  return !mapping.HasFile();
+}
+
+const Mapping* FindMapping(const std::vector<Mapping>& mappings, uint64_t address) {
+  // The mappings are in order.
+  auto next = std::upper_bound(
+      mappings.begin(), mappings.end(), address,
+      [](uint64_t value, const Mapping& mapping) { return value < mapping.start; });
+  if (next == mappings.begin()) return nullptr;
+  --next;
+  return address < next->end ? &*next : nullptr;
+}
+
+struct Table {
+  uint64_t start;
+  size_t size;
+  std::string library;
+};
+
+// Each library calls the functions of other libraries through a table, in the part
+// of its data that is read-only after loading.
+int AddTables(dl_phdr_info* info, size_t, void* tables) {
+  for (int i = 0; i < info->dlpi_phnum; i++) {
+    const auto& part = info->dlpi_phdr[i];
+    if (part.p_type != PT_GNU_RELRO || info->dlpi_name == nullptr) continue;
+    static_cast<std::vector<Table>*>(tables)->push_back(
+        {info->dlpi_addr + part.p_vaddr, part.p_memsz, FileName(info->dlpi_name)});
+  }
+  return 0;
+}
+
+// The libraries with a table that leads to foreign code.
+bool FindChangedTables(std::vector<std::string>* names) {
+  std::vector<Table> tables;
+  dl_iterate_phdr(AddTables, &tables);
+  std::vector<Mapping> mappings;
+  if (!ReadMappings(&mappings)) return false;
+  std::vector<Mapping> foreign;
+  std::copy_if(mappings.begin(), mappings.end(), std::back_inserter(foreign),
+               IsForeignCode);
+  if (foreign.empty()) return true;
+  const File memory("/proc/self/mem");
+  std::vector<uintptr_t> values;
+  for (const auto& table : tables) {
+    values.assign(table.size / sizeof(uintptr_t), 0);
+    if (!ReadMemory(table.start, values.data(), values.size() * sizeof(uintptr_t),
+                    memory)) {
+      continue;
+    }
+    if (std::any_of(values.begin(), values.end(), [&](uintptr_t value) {
+          return FindMapping(foreign, value) != nullptr;
+        })) {
+      names->push_back(table.library);
+    }
+  }
+  return true;
+}
+
+// The addresses of Android's own records of these Java methods. Empty if Android
+// gives numbers instead, as it does in debug builds.
+std::vector<uint64_t> MethodAddresses(JNIEnv* env, jobjectArray methods) {
+  std::vector<uint64_t> addresses;
+  for (jsize i = 0; i < env->GetArrayLength(methods); i++) {
+    jobject method = env->GetObjectArrayElement(methods, i);
+    const auto address =
+        reinterpret_cast<uintptr_t>(env->FromReflectedMethod(method));
+    env->DeleteLocalRef(method);
+    if (address == 0 || address % sizeof(void*) != 0) return {};
+    addresses.push_back(address);
+  }
+  return addresses;
+}
+
+// The size of a record, which depends on the Android version. The records of the
+// methods of one class are next to each other. 0 if it is not clear.
+size_t MethodSize(std::vector<uint64_t> addresses) {
+  if (addresses.size() < 8) return 0;
+  std::sort(addresses.begin(), addresses.end());
+  uint64_t size = UINT64_MAX;
+  for (size_t i = 1; i < addresses.size(); i++) {
+    size = std::min(size, addresses[i] - addresses[i - 1]);
+  }
+  size_t count = 0;
+  for (size_t i = 1; i < addresses.size(); i++) {
+    if (addresses[i] - addresses[i - 1] == size) count++;
+  }
+  const bool is_clear = size >= 3 * sizeof(void*) && size <= 128 &&
+                        size % sizeof(void*) == 0 && count * 2 > addresses.size();
+  return is_clear ? size : 0;
+}
+
+// Where in `methods` the ones are that lead to foreign code. `samples` are many
+// methods of one class, which show how Android stores methods.
+std::vector<jint> FindChangedMethods(JNIEnv* env, jobjectArray methods,
+                                     jobjectArray samples) {
+  const auto sample_addresses = MethodAddresses(env, samples);
+  const auto addresses = MethodAddresses(env, methods);
+  const size_t size = MethodSize(sample_addresses);
+  std::vector<Mapping> mappings;
+  if (size == 0 || !ReadMappings(&mappings)) return {};
+  const File memory("/proc/self/mem");
+  // The last field of a record is the address of the method's code.
+  const auto code_of = [&](uint64_t method) -> const Mapping* {
+    uintptr_t code = 0;
+    if (!ReadMemory(method + size - sizeof(code), &code, sizeof(code), memory)) {
+      return nullptr;
+    }
+    return FindMapping(mappings, code);
+  };
+  for (const uint64_t sample : sample_addresses) {
+    const Mapping* code = code_of(sample);
+    // This Android version stores methods in another way.
+    if (code == nullptr || !code->is_executable) return {};
+  }
+  std::vector<jint> changed;
+  for (size_t i = 0; i < addresses.size(); i++) {
+    const Mapping* code = code_of(addresses[i]);
+    if (code != nullptr && IsForeignCode(*code)) changed.push_back(static_cast<jint>(i));
+  }
+  return changed;
+}
+
 // Where each entry of a folder such as /proc/self/fd points to, or its name if it
 // is not a link.
 bool ReadFolder(const char* path, std::vector<std::string>* entries) {
@@ -310,6 +456,21 @@ JNIEXPORT jbyteArray JNICALL PROBE(nativeRead)(JNIEnv* env, jobject, jstring pat
                                                         : nullptr;
 }
 
+JNIEXPORT jlong JNICALL PROBE(nativeFileSize)(JNIEnv* env, jobject, jstring path) {
+  const File file(ToString(env, path).c_str());
+  return file.IsOpen() ? file.Size() : -1;
+}
+
+JNIEXPORT jbyteArray JNICALL PROBE(nativeReadAt)(JNIEnv* env, jobject, jstring path,
+                                                 jlong offset, jint size) {
+  if (offset < 0 || size < 0) return nullptr;
+  const File file(ToString(env, path).c_str());
+  std::string content(size, '\0');
+  return file.IsOpen() && file.ReadAt(&content[0], size, offset)
+             ? ToBytes(env, content)
+             : nullptr;
+}
+
 JNIEXPORT jbyteArray JNICALL PROBE(nativeFolder)(JNIEnv* env, jobject,
                                                  jstring path) {
   std::vector<std::string> entries;
@@ -320,6 +481,23 @@ JNIEXPORT jbyteArray JNICALL PROBE(nativeFolder)(JNIEnv* env, jobject,
 JNIEXPORT jbyteArray JNICALL PROBE(nativeModifiedCode)(JNIEnv* env, jobject) {
   std::vector<std::string> names;
   return FindModifiedCode(&names) ? ToLines(env, names) : nullptr;
+}
+
+JNIEXPORT jbyteArray JNICALL PROBE(nativeChangedTables)(JNIEnv* env, jobject) {
+  std::vector<std::string> names;
+  return FindChangedTables(&names) ? ToLines(env, names) : nullptr;
+}
+
+JNIEXPORT jintArray JNICALL PROBE(nativeChangedMethods)(JNIEnv* env, jobject,
+                                                        jobjectArray methods,
+                                                        jobjectArray samples) {
+  const auto changed = FindChangedMethods(env, methods, samples);
+  jintArray result = env->NewIntArray(static_cast<jsize>(changed.size()));
+  if (result != nullptr) {
+    env->SetIntArrayRegion(result, 0, static_cast<jsize>(changed.size()),
+                           changed.data());
+  }
+  return result;
 }
 
 }  // extern "C"

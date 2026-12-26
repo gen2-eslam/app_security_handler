@@ -2,6 +2,7 @@ package com.appsecurity.app_security_handler.threats
 
 import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -14,6 +15,23 @@ internal open class DeviceProbe {
     open fun lines(path: String): List<String>? =
         try {
             File(path).readLines()
+        } catch (_: IOException) {
+            null
+        }
+
+    open fun fileSize(path: String): Long? = File(path).length().takeIf { it > 0 }
+
+    /** Exactly this part of a file, or null. */
+    open fun readAt(
+        path: String,
+        offset: Long,
+        size: Int,
+    ): ByteArray? =
+        try {
+            RandomAccessFile(path, "r").use { file ->
+                file.seek(offset)
+                ByteArray(size).also(file::readFully)
+            }
         } catch (_: IOException) {
             null
         }
@@ -31,6 +49,9 @@ internal open class DeviceProbe {
      * cannot be checked.
      */
     open fun modifiedCode(): List<String>? = null
+
+    /** Functions that now lead to code that is in no library, or in one of a root tool. */
+    open fun changedFunctions(): List<String> = emptyList()
 
     open fun property(name: String): String =
         try {

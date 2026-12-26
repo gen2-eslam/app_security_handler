@@ -5,6 +5,7 @@ import UIKit
 import XCTest
 
 @testable import app_security_handler
+@testable import app_security_handler_native
 
 final class VpnDetectorTests: XCTestCase {
   private func evaluate(_ interfaces: String...) -> DetectionResult {
@@ -207,19 +208,35 @@ final class SecureFieldBlockerTests: XCTestCase {
 final class ThreatDetectorTests: XCTestCase {
   private func probe(
     files: Set<String> = [], libraries: [String] = ["/usr/lib/libSystem.B.dylib"],
-    writable: Bool = false, port: UInt16? = nil
+    writable: Bool = false, port: UInt16? = nil, hidden: Set<String> = [],
+    threads: [String] = ["com.apple.uikit.eventfetch-thread"]
   ) -> ProcessProbe {
     ProcessProbe(
-      exists: { files.contains($0) }, loadedLibraries: { libraries },
-      canWriteOutsideSandbox: { writable }, isLocalPortOpen: { $0 == port })
+      exists: { files.contains($0) },
+      existsInLibrary: { files.contains($0) && !hidden.contains($0) }, loadedLibraries: { libraries },
+      hiddenLibraries: { [] }, threadNames: { threads }, isSystemWritable: { false },
+      modifiedCode: { [] }, changedFunctions: { [] }, canWriteOutsideSandbox: { writable },
+      isLocalPortOpen: { $0 == port })
   }
 
   func testJailbreak() {
     let check = { JailbreakDetector(probe: $0, onSimulator: false).check() }
     XCTAssertEqual(check(probe()).state, .inactive)
     XCTAssertEqual(check(probe(files: ["/var/jb"])).details, ["file:/var/jb"])
+    XCTAssertEqual(
+      check(probe(files: ["/var/jb", "/bin/bash"], hidden: ["/var/jb"])).details,
+      ["hidden:/var/jb", "file:/bin/bash"])
     XCTAssertEqual(check(probe(writable: true)).details, ["sandbox"])
     XCTAssertEqual(JailbreakDetector(onSimulator: true).check().state, .unknown)
+  }
+
+  func testDirectCallsAgreeWithTheSystemLibrary() {
+    let probe = ProcessProbe()
+    for path in ["/", "/usr/lib", Bundle.main.bundlePath, "/missing", "", "/usr/lib/missing/a"] {
+      XCTAssertEqual(probe.exists(path), access(path, F_OK) == 0, path)
+    }
+    XCTAssertTrue(probe.exists("/"))
+    XCTAssertFalse(probe.exists("/missing"))
   }
 
   func testHooks() {
@@ -228,23 +245,58 @@ final class ThreatDetectorTests: XCTestCase {
       HookDetector(probe: probe(libraries: ["/tmp/FridaGadget.dylib"])).check().details,
       ["library:frida"])
     XCTAssertEqual(HookDetector(probe: probe(port: 27042)).check().details, ["port:27042"])
+    XCTAssertEqual(
+      HookDetector(probe: probe(threads: ["gum-js-loop"])).check().details,
+      ["thread:gum-js-loop"])
+    var hiding = probe()
+    hiding.hiddenLibraries = { ["tweak.dylib"] }
+    XCTAssertEqual(HookDetector(probe: hiding).check().details, ["hidden:tweak.dylib"])
+  }
+
+  func testReadsTheRealProcess() {
+    let probe = ProcessProbe()
+    XCTAssertEqual(probe.hiddenLibraries(), [])
+    XCTAssertFalse(probe.isSystemWritable())
+    let done = expectation(description: "read the names")
+    Thread.detachNewThread {
+      pthread_setname_np("gum-js-loop")
+      XCTAssertTrue(probe.threadNames().contains("gum-js-loop"))
+      done.fulfill()
+    }
+    wait(for: [done], timeout: 5)
   }
 
   func testDebugger() {
-    XCTAssertEqual(DebuggerDetector { 0 }.check().state, .inactive)
-    XCTAssertEqual(DebuggerDetector { P_TRACED | 1 }.check().state, .active)
-    XCTAssertEqual(DebuggerDetector { nil }.check().state, .unknown)
+    let check = { flags, isAllowed in
+      DebuggerDetector(readFlags: { flags }, acceptsChangedCode: { isAllowed }).check()
+    }
+    XCTAssertEqual(check(0, false).state, .inactive)
+    XCTAssertEqual(check(P_TRACED | 1, false).details, ["native"])
+    XCTAssertEqual(check(0, true).details, ["changedCodeAllowed"])
+    XCTAssertEqual(check(nil, false).state, .unknown)
+    var flags: UInt32 = 0
+    XCTAssertTrue(ash_signing_flags(&flags))
+    // The process is valid.
+    XCTAssertEqual(flags & 1, 1)
     XCTAssertNotNil(DebuggerDetector.processFlags())
   }
 
   func testAppIntegrity() {
-    func check(_ config: [String: Any], team: String? = "A1B2C3D4E5") -> DetectionResult {
-      AppIntegrityDetector(bundleId: "com.app", readTeamId: { team }).check(config: config)
+    func check(
+      _ config: [String: Any], team: String? = "A1B2C3D4E5", signature: Set<String>? = nil
+    ) -> DetectionResult {
+      AppIntegrityDetector(
+        bundleId: "com.app", readTeamId: { team }, readSignature: { signature }
+      ).check(config: config)
     }
     let expected: [String: Any] = ["iosBundleIds": ["com.app"], "iosTeamId": "A1B2C3D4E5"]
     XCTAssertEqual(check(expected).state, .inactive)
     XCTAssertEqual(check(expected, team: "ZZZZZZZZZZ").details, ["team:ZZZZZZZZZZ"])
     XCTAssertEqual(check(expected, team: nil).state, .unknown)
+    XCTAssertEqual(check(expected, signature: ["A1B2C3D4E5"]).state, .inactive)
+    XCTAssertEqual(
+      check(expected, signature: ["", "A1B2C3D4E5", "ZZZZZZZZZZ"]).details,
+      ["signature:none", "signature:ZZZZZZZZZZ"])
     XCTAssertEqual(check(["iosBundleIds": ["com.other"]]).details, ["bundle:com.app"])
     XCTAssertEqual(check(["iosTeamId": NSNull()]).state, .unknown)
     XCTAssertEqual(AppIntegrityDetector.teamId(fromGroup: "A1B2C3D4E5.com.app"), "A1B2C3D4E5")
@@ -253,9 +305,14 @@ final class ThreatDetectorTests: XCTestCase {
 
   func testStoreAndHardware() {
     XCTAssertEqual(
-      UnofficialStoreDetector(hasProfile: { true }, onSimulator: false).check().state, .active)
+      UnofficialStoreDetector(hasProfile: { true }, onSimulator: false).check().details,
+      ["provisioningProfile"])
     XCTAssertEqual(
       UnofficialStoreDetector(hasProfile: { false }, onSimulator: false).check().state, .inactive)
+    XCTAssertEqual(
+      UnofficialStoreDetector(
+        hasProfile: { false }, exists: { $0.hasSuffix("/_TrollStore") }, onSimulator: false
+      ).check().details, ["trollStore"])
     XCTAssertEqual(SecureHardwareDetector { false }.check().state, .active)
   }
 
@@ -538,9 +595,101 @@ final class CodeScannerTests: XCTestCase {
     var probe = ProcessProbe()
     probe.loadedLibraries = { [] }
     probe.isLocalPortOpen = { _ in false }
+    probe.changedFunctions = { [] }
     probe.modifiedCode = { nil }
     XCTAssertEqual(HookDetector(probe: probe).check().state, .unknown)
+  }
+
+  func testCodeMadeInMemoryIsNoProofOnItsOwn() {
+    var probe = ProcessProbe()
+    probe.loadedLibraries = { [] }
+    probe.isLocalPortOpen = { _ in false }
+    probe.changedFunctions = { [] }
     probe.modifiedCode = { ["generated"] }
-    XCTAssertEqual(HookDetector(probe: probe).check().details, ["code:generated"])
+    XCTAssertEqual(HookDetector(probe: probe).check(), DetectionResult(state: .inactive))
+    probe.changedFunctions = { ["table:Runner"] }
+    XCTAssertEqual(
+      HookDetector(probe: probe).check().details, ["table:Runner", "code:generated"])
+  }
+}
+
+final class FunctionScannerTests: XCTestCase {
+  private typealias Method = @convention(c) (AnyObject, Selector) -> AnyObject?
+  private let method = class_getInstanceMethod(
+    Bundle.self, #selector(getter: Bundle.bundleIdentifier))!
+
+  func testFindsAMethodThatLeadsToCodeMadeInMemory() throws {
+    XCTAssertEqual(FunctionScanner.scan(), [])
+    let size = Int(vm_page_size)
+    let memory = try XCTUnwrap(
+      mmap(nil, size, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0))
+    // mov x0, #0; ret
+    memory.assumingMemoryBound(to: UInt32.self).update(repeating: 0xd65f_03c0, count: 2)
+    memory.assumingMemoryBound(to: UInt32.self).pointee = 0xd280_0000
+    XCTAssertEqual(mprotect(memory, size, PROT_READ | PROT_EXEC), 0)
+    let original = method_setImplementation(method, OpaquePointer(memory))
+    let found = FunctionScanner.scan()
+    method_setImplementation(method, original)
+    munmap(memory, size)
+    XCTAssertEqual(found, ["method:NSBundle.bundleIdentifier"])
+  }
+
+  func testAllowsAMethodThatAnSdkReplacedWithABlock() {
+    let block: @convention(block) (AnyObject) -> AnyObject? = { _ in nil }
+    let original = method_setImplementation(method, imp_implementationWithBlock(block))
+    let found = FunctionScanner.scan()
+    method_setImplementation(method, original)
+    XCTAssertEqual(found, [])
+  }
+
+  func testKnowsTheFoldersOfJailbreaks() {
+    for path in [
+      "/var/jb/usr/lib/TweakInject/a.dylib", "/private/var/mobile/a.dylib",
+      "/private/preboot/1A2B/dopamine-x/procursus/usr/lib/a.dylib",
+      "/Library/MobileSubstrate/DynamicLibraries/a.dylib",
+    ] {
+      XCTAssertTrue(FunctionScanner.isFromJailbreak(path), path)
+    }
+    for path in [
+      "/System/Library/Frameworks/UIKit.framework/UIKit", "/usr/lib/libobjc.A.dylib",
+      "/private/var/containers/Bundle/Application/1A2B/Runner.app/Runner",
+      "/private/preboot/Cryptexes/OS/usr/lib/libobjc.A.dylib",
+      "/Developer/usr/lib/libMainThreadChecker.dylib",
+    ] {
+      XCTAssertFalse(FunctionScanner.isFromJailbreak(path), path)
+    }
+  }
+}
+
+final class CodeSignatureTests: XCTestCase {
+  private func bytes(_ numbers: [UInt32]) -> [UInt8] {
+    numbers.flatMap { number in withUnsafeBytes(of: number.bigEndian, Array.init) }
+  }
+
+  private func codeDirectory(team: String?) -> [UInt8] {
+    var numbers = [UInt32](repeating: 0, count: 13)
+    numbers[0] = 0xfade_0c02
+    numbers[2] = 0x20400
+    numbers[12] = team == nil ? 0 : 52
+    return bytes(numbers) + Array((team ?? "").utf8) + [0, 0]
+  }
+
+  private func teams(_ parts: [[UInt8]]) -> Set<String>? {
+    var index: [UInt32] = [0xfade_0cc0, 0, UInt32(parts.count)]
+    var offset = 12 + parts.count * 8
+    for part in parts {
+      index += [0, UInt32(offset)]
+      offset += part.count
+    }
+    return (bytes(index) + parts.joined()).withUnsafeBytes(CodeSignature.teamIds(in:))
+  }
+
+  func testReadsTheTeamOfEachPart() {
+    let good = codeDirectory(team: "A1B2C3D4E5")
+    XCTAssertEqual(teams([good, bytes([0xfade_7171, 8])]), ["A1B2C3D4E5"])
+    XCTAssertEqual(teams([good, codeDirectory(team: "ZZZZZZZZZZ")]), ["A1B2C3D4E5", "ZZZZZZZZZZ"])
+    XCTAssertEqual(teams([codeDirectory(team: nil)]), [""])
+    XCTAssertNil(teams([]))
+    XCTAssertNil([UInt8](repeating: 1, count: 6).withUnsafeBytes(CodeSignature.teamIds(in:)))
   }
 }
