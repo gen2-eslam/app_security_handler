@@ -1,4 +1,7 @@
 /// Looks for hooking frameworks inside this process, such as Frida and Substrate.
+///
+/// Most checks look for known names, which a changed version can avoid. The code
+/// check does not need a name.
 final class HookDetector: ThreatDetector {
   let id = "hooks"
 
@@ -19,6 +22,9 @@ final class HookDetector: ThreatDetector {
     var findings = Self.libraries.filter { name in loaded.contains { $0.contains(name) } }
       .map { "library:\($0)" }
     if probe.isLocalPortOpen(Self.fridaPort) { findings.append("port:\(Self.fridaPort)") }
+    let modifiedCode = probe.modifiedCode()
+    findings += (modifiedCode ?? []).map { "code:\($0)" }
+    if findings.isEmpty && modifiedCode == nil { return .unknown() }
     return DetectionResult(findings: findings)
   }
 }

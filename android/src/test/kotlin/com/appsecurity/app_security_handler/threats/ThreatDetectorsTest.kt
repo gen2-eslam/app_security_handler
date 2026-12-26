@@ -27,6 +27,8 @@ private class FakeProbe(
     private val properties: Map<String, String> = emptyMap(),
     private val openPort: Int? = null,
     private val classes: Set<String> = emptySet(),
+    private val openFiles: List<String> = emptyList(),
+    private val modifiedCode: List<String>? = emptyList(),
 ) : DeviceProbe() {
     override fun exists(path: String) = path in files
 
@@ -39,6 +41,10 @@ private class FakeProbe(
     override fun isLocalPortOpen(port: Int) = port == openPort
 
     override fun hasClass(name: String) = name in classes
+
+    override fun openFiles() = openFiles
+
+    override fun modifiedCode() = modifiedCode
 
     companion object {
         val CLEAN =
@@ -74,12 +80,33 @@ internal class ThreatDetectorsTest {
             detected("property:ro.debuggable"),
             root(FakeProbe(properties = mapOf("ro.debuggable" to "1", "ro.secure" to "1"))),
         )
-        for (mount in listOf("magisk /system/bin tmpfs ro 0 0", "/dev/x /data/adb/modules ext4 rw 0 0")) {
+        for (mount in listOf("magisk /system/bin tmpfs ro 0 0", "/dev/x /data/adb/modules ext4 rw 0 0", "overlay /system/app overlay ro,lowerdir=/data/adb/modules/x 0 0")) {
             assertEquals(
                 detected("mount"),
                 root(FakeProbe(contents = mapOf("/proc/self/mounts" to listOf(mount)))),
             )
         }
+    }
+
+    @Test
+    fun `root is found when SELinux is off`() {
+        fun check(value: String) =
+            root(FakeProbe(contents = mapOf("/sys/fs/selinux/enforce" to listOf(value))))
+        assertEquals(detected("selinux:off"), check("0"))
+        assertEquals(clean, check("1"))
+    }
+
+    @Test
+    fun `hooks without a known name are found in the code and the open files`() {
+        assertEquals(
+            detected("code:libc.so", "code:libart.so"),
+            HookDetector(FakeProbe(modifiedCode = listOf("libc.so", "libart.so"))).check(),
+        )
+        assertEquals(
+            detected("pipe"),
+            HookDetector(FakeProbe(openFiles = listOf("/data/local/tmp/re.frida/linjector-1"))).check(),
+        )
+        assertEquals(UNKNOWN, HookDetector(FakeProbe(modifiedCode = null)).check().state)
     }
 
     @Test

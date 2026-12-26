@@ -3,7 +3,12 @@ package com.appsecurity.app_security_handler.threats
 import com.appsecurity.app_security_handler.detectors.DetectionResult
 import com.appsecurity.app_security_handler.detectors.ThreatDetector
 
-/** Looks for hooking frameworks inside this process, such as Frida and LSPosed. */
+/**
+ * Looks for hooking frameworks inside this process, such as Frida and LSPosed.
+ *
+ * Most checks look for known names, which a changed version can avoid. The code
+ * check does not need a name: it compares the code in memory with its file.
+ */
 internal class HookDetector(
     private val probe: DeviceProbe,
 ) : ThreatDetector {
@@ -11,6 +16,7 @@ internal class HookDetector(
 
     override fun check(): DetectionResult {
         val maps = probe.lines("/proc/self/maps")
+        val modifiedCode = probe.modifiedCode()
         val findings =
             buildList {
                 val files = maps.orEmpty().map(::searchable)
@@ -19,10 +25,13 @@ internal class HookDetector(
                 THREADS.filter { name -> threads.any { it.startsWith(name) } }.forEach {
                     add("thread:$it")
                 }
+                if (probe.openFiles().any { file -> PIPES.any { it in file } }) add("pipe")
+                modifiedCode.orEmpty().forEach { add("code:$it") }
                 CLASSES.filter(probe::hasClass).forEach { add("class:$it") }
                 if (probe.isLocalPortOpen(FRIDA_PORT)) add("port:$FRIDA_PORT")
             }
-        return if (findings.isEmpty() && maps == null) unknown() else resultOf(findings)
+        val isIncomplete = maps == null || modifiedCode == null
+        return if (findings.isEmpty() && isIncomplete) unknown() else resultOf(findings)
     }
 
     /** Folders under /data/app have random names, which can contain any short word. */
@@ -39,6 +48,7 @@ internal class HookDetector(
                 "libwhale", "libpine",
             )
         val THREADS = listOf("gum-js-loop", "pool-frida", "frida-", "linjector")
+        val PIPES = listOf("linjector", "frida")
         val CLASSES =
             listOf("de.robv.android.xposed.XposedBridge", "com.saurik.substrate.MS$2")
     }

@@ -482,3 +482,65 @@ private final class FakeAttestService: AttestService {
     return Data("s".utf8)
   }
 }
+
+final class CodeScannerTests: XCTestCase {
+  private let pageSize = Int(vm_page_size)
+
+  func testFindsOnlyALibraryThatWasChangedInMemory() throws {
+    XCTAssertEqual(HookDetector().check(), DetectionResult(state: .inactive))
+    // Any function that nothing calls in the meantime.
+    let function = try XCTUnwrap(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "a64l"))
+    let page = vm_address_t(UInt(bitPattern: function)) & ~vm_address_t(pageSize - 1)
+    let original = try remap(page, to: 0, flags: VM_FLAGS_ANYWHERE)
+    XCTAssertEqual(
+      vm_protect(
+        mach_task_self_, page, vm_size_t(pageSize), 0,
+        VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY), KERN_SUCCESS)
+    let byte = try XCTUnwrap(UnsafeMutablePointer<UInt8>(bitPattern: UInt(page)))
+    byte.pointee = byte.pointee
+    XCTAssertEqual(
+      vm_protect(
+        mach_task_self_, page, vm_size_t(pageSize), 0, VM_PROT_READ | VM_PROT_EXECUTE),
+      KERN_SUCCESS)
+
+    XCTAssertEqual(CodeScanner.scan()?.contains("libsystem_c.dylib"), true)
+    XCTAssertEqual(HookDetector().check().details, ["code:libsystem_c.dylib"])
+
+    // The other tests need a clean process.
+    _ = try remap(original, to: page, flags: VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE)
+    vm_deallocate(mach_task_self_, original, vm_size_t(pageSize))
+    XCTAssertEqual(HookDetector().check().state, .inactive)
+  }
+
+  private func remap(_ source: vm_address_t, to target: vm_address_t, flags: Int32) throws
+    -> vm_address_t
+  {
+    var address = target
+    var current: vm_prot_t = 0
+    var maximum: vm_prot_t = 0
+    let result = vm_remap(
+      mach_task_self_, &address, vm_size_t(pageSize), 0, flags, mach_task_self_, source, 0,
+      &current, &maximum, VM_INHERIT_COPY)
+    XCTAssertEqual(result, KERN_SUCCESS)
+    return address
+  }
+
+  func testFindsCodeThatWasMadeInMemory() throws {
+    let memory = try XCTUnwrap(
+      mmap(nil, pageSize, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0))
+    defer { munmap(memory, pageSize) }
+    memset(memory, 1, pageSize)
+    XCTAssertEqual(mprotect(memory, pageSize, PROT_READ | PROT_EXEC), 0)
+    XCTAssertEqual(CodeScanner.scan()?.contains("generated"), true)
+  }
+
+  func testHooksAreUnknownIfTheMemoryCannotBeRead() {
+    var probe = ProcessProbe()
+    probe.loadedLibraries = { [] }
+    probe.isLocalPortOpen = { _ in false }
+    probe.modifiedCode = { nil }
+    XCTAssertEqual(HookDetector(probe: probe).check().state, .unknown)
+    probe.modifiedCode = { ["generated"] }
+    XCTAssertEqual(HookDetector(probe: probe).check().details, ["code:generated"])
+  }
+}

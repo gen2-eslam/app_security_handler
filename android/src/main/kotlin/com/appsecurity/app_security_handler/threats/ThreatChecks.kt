@@ -47,7 +47,7 @@ internal class ThreatChecks(
     companion object {
         @SuppressLint("HardwareIds")
         fun create(context: Context): ThreatChecks {
-            val probe = DeviceProbe()
+            val probe = NativeProbe.create()
             val packages = context.packageManager
             val name = context.packageName
             val keyStore = KeyStoreProbe()

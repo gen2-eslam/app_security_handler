@@ -11,6 +11,16 @@ struct ProcessProbe {
     (0..<_dyld_image_count()).compactMap { _dyld_get_image_name($0).map { String(cString: $0) } }
   }
 
+  /// Code that was changed or made in memory, or nil if that cannot be checked.
+  var modifiedCode: () -> [String]? = {
+    #if DEBUG
+      // Flutter makes code in memory in debug builds.
+      return CodeScanner.scan()?.filter { $0 != "generated" }
+    #else
+      return CodeScanner.scan()
+    #endif
+  }
+
   /// Whether the app can write where the sandbox forbids it.
   var canWriteOutsideSandbox: () -> Bool = {
     let path = "/private/app_security_handler_\(UUID().uuidString)"

@@ -332,7 +332,7 @@ turn it off when the user leaves the screen.
 | Screen recording cover | iOS | A black `UIWindow` above the app |
 | Root | Android | `su` files, root apps, build tags, system properties and mounts |
 | Jailbreak | iOS | Known files, and writing outside the sandbox |
-| Hooks | Both | Loaded libraries and Frida's port, and on Android thread names and Xposed classes |
+| Hooks | Both | Code that was changed in memory, loaded libraries and Frida's port, and on Android thread names, open files and Xposed classes |
 | Debugger | Both | `TracerPid` and `Debug` on Android, `P_TRACED` on iOS |
 | Bootloader | Android | The root of trust in a hardware key attestation, checked up to Google's root and against its list of revoked keys |
 | App integrity | Both | The signing certificate on Android, the bundle ID and team ID on iOS |
@@ -380,6 +380,17 @@ signals instead of blocking the user on it alone.
   plugins are not covered.
 - Tools that hide root, a jailbreak or Frida can defeat these checks. For strong
   proof, use [server verification](#server-verification-optional) too.
+- `code:` in the details of `hooks` means that code in memory differs from its file,
+  for example `code:libc.so`. That finds hooks of tools without a known name. It does
+  not find hooks that change only data, such as those of plain Java methods or
+  function tables, and a tool in the kernel can hide the change.
+- Some SDKs change system code themselves, for example to measure performance, and a
+  native debugger does so for breakpoints. Test your release build on real devices
+  before you block users because of `code:`. On iOS it has only been tested in the
+  Simulator.
+- On Android the files are read with direct system calls, so hooks of Java and libc
+  do not hide them. On 32-bit devices the calls go through libc. This part is C++, so
+  building your app needs the Android NDK and CMake.
 - Frida's port is only checked on Android if your app has the `INTERNET`
   permission. Another program could use the same port.
 - `bootloader` is `detected` with `revokedKey` when the device's attestation key is

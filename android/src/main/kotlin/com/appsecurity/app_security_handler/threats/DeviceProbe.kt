@@ -23,6 +23,15 @@ internal open class DeviceProbe {
             lines("/proc/self/task/$it/comm")?.firstOrNull()
         }
 
+    /** What the open files of this process point to. */
+    open fun openFiles(): List<String> = emptyList()
+
+    /**
+     * The libraries whose code in memory differs from their file, or null if that
+     * cannot be checked.
+     */
+    open fun modifiedCode(): List<String>? = null
+
     open fun property(name: String): String =
         try {
             val process = ProcessBuilder("getprop", name).redirectErrorStream(true).start()

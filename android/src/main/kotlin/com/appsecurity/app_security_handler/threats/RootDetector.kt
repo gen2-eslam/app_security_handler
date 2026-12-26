@@ -27,14 +27,16 @@ internal class RootDetector(
                 if (probe.property("ro.debuggable") == "1") add("property:ro.debuggable")
                 if (probe.property("ro.secure") == "0") add("property:ro.secure")
                 if (probe.lines("/proc/self/mounts").orEmpty().any(::isRootMount)) add("mount")
+                // Only root can turn it off, and apps cannot read this while it is on.
+                if (probe.lines("/sys/fs/selinux/enforce")?.firstOrNull() == "0") {
+                    add("selinux:off")
+                }
             },
         )
 
     private fun isRootMount(line: String): Boolean {
-        val fields = line.split(' ')
-        val source = fields.firstOrNull().orEmpty().lowercase()
-        val target = fields.getOrNull(1).orEmpty()
-        return source in ROOT_MOUNT_SOURCES || target.startsWith("/data/adb/")
+        val source = line.substringBefore(' ').lowercase()
+        return source in ROOT_MOUNT_SOURCES || "/data/adb/" in line
     }
 
     companion object {

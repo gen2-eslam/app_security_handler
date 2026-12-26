@@ -5,7 +5,8 @@ enum SecurityThreat {
   /// The device is rooted or jailbroken.
   root,
 
-  /// A hooking framework such as Frida or LSPosed is inside the app.
+  /// A hooking framework such as Frida or LSPosed is inside the app, or code was
+  /// changed in memory. Then `details` has the library, such as `code:libc.so`.
   hooks,
 
   /// A debugger is attached. On Android, also that the app allows one, so debug
