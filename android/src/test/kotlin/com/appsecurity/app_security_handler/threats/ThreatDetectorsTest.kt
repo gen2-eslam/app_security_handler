@@ -71,7 +71,62 @@ internal class ThreatDetectorsTest {
         probe: DeviceProbe = FakeProbe(),
         installed: Set<String> = emptySet(),
         tags: String? = "release-keys",
-    ) = RootDetector(probe, installed::contains, tags).check()
+        searchPath: String? = null,
+    ) = RootDetector(probe, installed::contains, tags, searchPath).check()
+
+    @Test
+    fun `root tools are found in the folders of PATH`() {
+        fun check(
+            file: String,
+            searchPath: String?,
+        ) = root(FakeProbe(files = setOf(file)), searchPath = searchPath)
+        val path = "/system/bin:/vendor/xbin/:/apex/tool/bin"
+        for (file in listOf("/vendor/xbin/su", "/apex/tool/bin/su", "/apex/tool/bin/magisk")) {
+            assertEquals(detected("file:$file"), check(file, path))
+            assertEquals(clean, check(file, null))
+        }
+        // Also in the fixed list, but reported once.
+        assertEquals(detected("file:/system/bin/su"), check("/system/bin/su", path))
+        // Empty and relative folders depend on where the app runs.
+        assertEquals(clean, check("/su", ":bin:"))
+        assertEquals(clean, check("bin/su", ":bin:"))
+    }
+
+    @Test
+    fun `the magisk file is found in every folder of su`() {
+        for (folder in listOf("/system/bin", "/debug_ramdisk", "/sbin", "/system_ext/bin", "/data/local/bin")) {
+            assertEquals(
+                detected("file:$folder/magisk"),
+                root(FakeProbe(files = setOf("$folder/magisk"))),
+            )
+        }
+    }
+
+    @Test
+    fun `root is found when a system folder is writable`() {
+        fun check(vararg lines: String) =
+            root(FakeProbe(contents = mapOf("/proc/self/mountinfo" to lines.toList())))
+        for (line in listOf(
+            "21 1 253:0 / / rw,relatime master:1 - ext4 /dev/block/dm-0 rw,seclabel",
+            "22 21 253:4 / /vendor rw,relatime - ext4 /dev/block/dm-4 ro,seclabel",
+            // After "adb remount", as an app sees it.
+            "23 21 0:40 / /system ro,noatime master:9 - overlay overlay rw,seclabel,lowerdir=/system",
+        )) {
+            assertEquals(detected("mount:writable"), check(line))
+        }
+        assertEquals(
+            clean,
+            check(
+                "1 1 0:2 / / rw - rootfs rootfs rw,seclabel",
+                "21 1 253:0 / / ro,relatime master:1 - ext4 /dev/block/dm-0 ro,seclabel,errors=rw",
+                "30 21 253:9 / /data rw,nosuid shared:5 - f2fs /dev/block/dm-9 rw,seclabel",
+                "31 21 0:20 / /apex rw,nosuid - tmpfs tmpfs rw,seclabel",
+                "32 21 0:21 / /system/other rw - tmpfs tmpfs rw",
+                "33 21 0:22 / /system rw",
+                "",
+            ),
+        )
+    }
 
     @Test
     fun `root is found by each trace`() {
@@ -100,6 +155,16 @@ internal class ThreatDetectorsTest {
             root(FakeProbe(properties = mapOf("ro.build.tags" to tags)), tags = "release-keys")
         assertEquals(detected("build:test-keys"), check("test-keys"))
         assertEquals(clean, check("release-keys"))
+    }
+
+    @Test
+    fun `root is found when adb needs no permission`() {
+        fun check(value: String) =
+            root(FakeProbe(properties = mapOf("ro.adb.secure" to value)))
+        assertEquals(detected("property:ro.adb.secure"), check("0"))
+        assertEquals(clean, check("1"))
+        // Not there, or hidden from apps.
+        assertEquals(clean, check(""))
     }
 
     @Test

@@ -1,3 +1,10 @@
+## Unreleased
+
+* Android: `root` also looks for `su` in the folders of `PATH`, for the `magisk` file in every
+  folder where it looks for `su`, and for system folders that are writable (`mount:writable`).
+* Android: `root` reports `property:ro.adb.secure` if adb needs no permission from the user.
+  Android 14 and later hide `ro.debuggable` and `ro.secure` from apps, but not this property.
+
 ## 1.6.0
 
 * Android: `hooks` compares the answers of `File.exists` and `SystemProperties.get` with those

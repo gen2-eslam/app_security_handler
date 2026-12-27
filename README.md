@@ -180,6 +180,7 @@ theirs is included. They are not affiliated with it and do not endorse it.
 | [DetectFrida](https://github.com/darvincisec/DetectFrida) | MIT | Android: comparing code in memory with its file |
 | [Duck Detector](https://github.com/eltavine/Duck-Detector-Refactoring) | Apache 2.0 | Android: replaced Java methods and function tables |
 | [Detect-Any](https://github.com/lotty520/Detect-Any) | Apache 2.0 | Android: certificates mounted over those of the system |
+| [RootBeer](https://github.com/scottyab/rootbeer) | Apache 2.0 | Android: root files in the folders of `PATH`, and writable system folders |
 | [Rootect](https://github.com/SloMR/Rootect) | Apache 2.0 | Android: reading the signature from the APK file |
 | [Securify](https://github.com/RabehX/Securify) | GPL-3.0 | Android: revoked attestation keys, and Play Integrity |
 | [MobSF](https://github.com/MobSF/Mobile-Security-Framework-MobSF) | GPL-3.0 | Android: closing gaps that its Frida scripts use |

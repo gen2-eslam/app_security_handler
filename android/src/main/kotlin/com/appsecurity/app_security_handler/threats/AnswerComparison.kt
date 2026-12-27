@@ -42,7 +42,7 @@ internal class AnswerComparison(
         val PROPERTIES =
             listOf(
                 "ro.build.tags", "ro.build.type", "ro.build.fingerprint", "ro.debuggable",
-                "ro.secure", "ro.hardware", "ro.product.model",
+                "ro.secure", "ro.adb.secure", "ro.hardware", "ro.product.model",
             )
     }
 }

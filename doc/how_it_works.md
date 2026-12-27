@@ -14,7 +14,7 @@
 | Screen recording | Android 15+ | `WindowManager.addScreenRecordingCallback` |
 | Screen recording | iOS | `UIScreen.isCaptured` and `capturedDidChangeNotification` |
 | Screen recording cover | iOS | A black `UIWindow` above the app |
-| Root | Android | `su` files, root apps, build tags, system properties and mounts |
+| Root | Android | `su` and `magisk` files, also in the folders of `PATH`, root apps, build tags, system properties and mounts |
 | Jailbreak | iOS | Known files, and writing outside the sandbox |
 | Hooks | Both | Code that was changed in memory, loaded libraries and Frida's port, and on Android thread names, open files, Xposed classes and Java methods that give another answer than the system |
 | Debugger | Both | `TracerPid` and `Debug` on Android, `P_TRACED` from the kernel on iOS |

@@ -225,6 +225,7 @@ The device is rooted or jailbroken.
 | `app:<package>` | Android | A root app, such as Magisk, KernelSU or APatch |
 | `mount` | Android | A root tool has mounted something over the system |
 | `mount:cacerts` | Android | Something is mounted over the certificates of Android |
+| `mount:writable` | Android | A folder of the system, such as `/` or `/vendor`, can be written to |
 | `build:test-keys` | Android | The system is signed with public test keys |
 | `property:<name>` | Android | A system property that a normal device does not have |
 | `selinux:off` | Android | SELinux does not enforce its rules |

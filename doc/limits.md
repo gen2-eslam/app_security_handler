@@ -93,6 +93,8 @@ signals instead of blocking the user on it alone.
 - On iOS, the signs of a virtual iPhone (`file:`, `board:`, `virtualMachine` and `noGpu`)
   come from public descriptions and have not been tested on one, so they are
   only reported as `unknown`. Its owner can hide them all.
+- `mount:writable` in the details of `root` has not been tested on many real devices. A test
+  build of Android whose system was made writable with `adb remount` is reported too.
 - roothide gives its files random names, so `root` only finds it on iOS by a library that it
   loaded into the app, or by another sign.
 - On iOS, the team ID is read from the app's own signature. If that cannot be read, it

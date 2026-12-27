@@ -13,13 +13,14 @@ internal class RootDetector(
     private val probe: DeviceProbe,
     private val isInstalled: (String) -> Boolean,
     private val buildTags: String?,
+    private val searchPath: String? = System.getenv("PATH"),
 ) : ThreatDetector {
     override val id = "root"
 
     override fun check(): DetectionResult =
         resultOf(
             buildList {
-                PATHS.filter(probe::exists).forEach {
+                (PATHS + toolsIn(searchFolders())).distinct().filter(probe::exists).forEach {
                     add("file:$it")
                 }
                 ROOT_APPS.filter(isInstalled).forEach { add("app:$it") }
@@ -31,9 +32,14 @@ internal class RootDetector(
                 }
                 if (probe.property("ro.debuggable") == "1") add("property:ro.debuggable")
                 if (probe.property("ro.secure") == "0") add("property:ro.secure")
-                if (probe.lines("/proc/self/mounts").orEmpty().any(::isRootMount)) add("mount")
-                if (probe.lines("/proc/self/mounts").orEmpty().any(::hidesCertificates)) {
-                    add("mount:cacerts")
+                // Android 14 hides the two above from apps, but not this one. With 0,
+                // any computer can use adb without the user's permission.
+                if (probe.property("ro.adb.secure") == "0") add("property:ro.adb.secure")
+                val mounts = probe.lines("/proc/self/mounts").orEmpty()
+                if (mounts.any(::isRootMount)) add("mount")
+                if (mounts.any(::hidesCertificates)) add("mount:cacerts")
+                if (probe.lines("/proc/self/mountinfo").orEmpty().any(::isWritableSystem)) {
+                    add("mount:writable")
                 }
                 // Only root can turn it off, and apps cannot read this while it is on.
                 if (probe.lines("/sys/fs/selinux/enforce")?.firstOrNull() == "0") {
@@ -41,6 +47,10 @@ internal class RootDetector(
                 }
             },
         )
+
+    /** Where Android looks for commands. A maker or a root tool can add folders. */
+    private fun searchFolders(): List<String> =
+        searchPath.orEmpty().split(':').filter { it.startsWith("/") }.map { it.trimEnd('/') }
 
     private fun isRootMount(line: String): Boolean {
         val source = line.substringBefore(' ').lowercase()
@@ -51,20 +61,40 @@ internal class RootDetector(
     private fun hidesCertificates(line: String): Boolean =
         line.split(' ').getOrNull(1) in CERTIFICATE_FOLDERS
 
+    /**
+     * Android mounts its own folders read-only, and only root can change that.
+     *
+     * Every app has its own list of mounts, which can still say read-only after root
+     * changed it elsewhere. The options of the file system are the same for all.
+     */
+    private fun isWritableSystem(line: String): Boolean {
+        val mount = line.substringBefore(" - ").split(' ')
+        // The type, the source and the options of the file system.
+        val system = line.substringAfter(" - ", "").split(' ')
+        // The kernel's own first folder is a rootfs, which the system is mounted over.
+        if (mount.size < 6 || system.size < 3 || system[0] == "rootfs") return false
+        return mount[4] in SYSTEM_FOLDERS &&
+            ("rw" in mount[5].split(',') || "rw" in system.last().split(','))
+    }
+
     companion object {
         private val SU_FOLDERS =
             listOf(
                 "/system/bin", "/system/xbin", "/sbin", "/su/bin", "/vendor/bin", "/odm/bin",
                 "/product/bin", "/system_ext/bin", "/system/sd/xbin", "/system/bin/failsafe",
+                "/system/bin/.ext", "/system/usr/we-need-root",
                 "/data/local", "/data/local/bin", "/data/local/xbin", "/debug_ramdisk",
             )
         private val ROOT_FILES =
             listOf(
                 "/system/app/Superuser.apk", "/system/app/SuperSU.apk", "/sbin/.magisk",
-                "/debug_ramdisk/.magisk", "/system/bin/magisk", "/system/xbin/daemonsu",
+                "/debug_ramdisk/.magisk", "/system/xbin/daemonsu",
             )
 
-        val PATHS = SU_FOLDERS.map { "$it/su" } + ROOT_FILES
+        val PATHS = toolsIn(SU_FOLDERS) + ROOT_FILES
+
+        private fun toolsIn(folders: List<String>) =
+            folders.flatMap { listOf("$it/su", "$it/magisk") }
 
         /** Also listed under queries in the manifest, or Android hides them. */
         val ROOT_APPS =
@@ -76,6 +106,13 @@ internal class RootDetector(
             )
         private val CERTIFICATE_FOLDERS =
             setOf("/system/etc/security/cacerts", "/apex/com.android.conscrypt/cacerts")
+
+        /** Since Android 10, the system is usually mounted at "/" itself. */
+        private val SYSTEM_FOLDERS =
+            setOf(
+                "/", "/system", "/system/bin", "/system/xbin", "/system_ext", "/product",
+                "/vendor", "/vendor/bin", "/odm", "/sbin", "/etc",
+            )
         private val ROOT_MOUNT_SOURCES = setOf("magisk", "ksu", "kernelsu", "apatch")
     }
 }
