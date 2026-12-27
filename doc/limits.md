@@ -85,6 +85,13 @@ signals instead of blocking the user on it alone.
 - `automation` reports that Appium is installed, not that it is in use now.
 - `emulator` also reports Google Play Games on PC, which honest users play on. If your
   app supports it, leave `emulator` out of the threats that lock the app.
+- `renderer:` in the details of `emulator` is only for drivers that no phone or Chromebook is
+  known to have. An emulator that uses another driver, or that changes the name, passes.
+- On iOS, the signs of a virtual iPhone (`file:`, `board:`, `virtualMachine` and `noGpu`)
+  come from public descriptions and have not been tested on one, so they are
+  only reported as `unknown`. Its owner can hide them all.
+- roothide gives its files random names, so `root` only finds it on iOS by a library that it
+  loaded into the app, or by another sign.
 - On iOS, the team ID is read from the app's own signature. If that cannot be read, it
   comes from the Keychain group, where some old apps have another prefix.
 - `root` is `unknown` for an iOS app on a Mac, which has files that only a jailbreak has

@@ -17,7 +17,9 @@
 | Root | Android | `su` files, root apps, build tags, system properties and mounts |
 | Jailbreak | iOS | Known files, and writing outside the sandbox |
 | Hooks | Both | Code that was changed in memory, loaded libraries and Frida's port, and on Android thread names, open files, Xposed classes and Java methods that give another answer than the system |
-| Debugger | Both | `TracerPid` and `Debug` on Android, `P_TRACED` on iOS |
+| Debugger | Both | `TracerPid` and `Debug` on Android, `P_TRACED` from the kernel on iOS |
+| Emulator | Android | Names of the hardware, files, system apps and `GL_RENDERER` |
+| Emulator | iOS | The Simulator, and for virtual iPhones a file, `hw.model`, `kern.hv_vmm_present` and Metal |
 | Bootloader | Android | The root of trust in a hardware key attestation, checked up to Google's root and against its list of revoked keys |
 | App integrity | Both | The signing certificate on Android, the bundle ID and team ID on iOS |
 | Store | Both | The installer on Android, a provisioning profile on iOS |
@@ -42,7 +44,7 @@
 The Android part adds the `ACCESS_NETWORK_STATE`, `DETECT_SCREEN_CAPTURE`,
 `DETECT_SCREEN_RECORDING` and `HIDE_OVERLAY_WINDOWS` permissions, which Android grants without asking the
 user. It also adds `<queries>` entries for accessibility services, keyboards and apps with an
-icon in the launcher, even if you do not use `untrustedAccessibility`, `untrustedKeyboard`
+icon in the launcher, and launchers themselves, even if you do not use `untrustedAccessibility`, `untrustedKeyboard`
 or `scanForMalware`.
 
 ## Adding a check

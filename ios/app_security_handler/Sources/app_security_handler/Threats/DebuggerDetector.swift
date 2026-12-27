@@ -37,7 +37,10 @@ final class DebuggerDetector: ThreatDetector {
     return ash_signing_flags(&flags) && flags & debugged != 0
   }
 
+  /// Asks the kernel directly, because hooks of `sysctl` often hide a debugger.
   static func processFlags() -> Int32? {
+    var flags: Int32 = 0
+    if ash_process_flags(&flags) { return flags }
     var info = kinfo_proc()
     var size = MemoryLayout<kinfo_proc>.stride
     var name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]

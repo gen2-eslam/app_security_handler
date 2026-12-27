@@ -5,6 +5,10 @@
 * Android: `emulator` also finds emulators by their graphics driver (`renderer:<name>`) and
   the apps that come with them (`app:<package>`). The manifest adds `<queries>` entries for
   launchers and for an app of Genymotion.
+* iOS: `emulator` is `unknown`, with the sign in `details`, on what looks like a virtual iPhone,
+  such as those of Corellium.
+* iOS: `root` and `hooks` know more folders of palera1n and roothide.
+* iOS: `debugger` asks the kernel directly, so a hook of `sysctl` does not hide a debugger.
 
 ## 1.5.0
 

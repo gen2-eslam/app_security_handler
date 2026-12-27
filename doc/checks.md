@@ -229,7 +229,7 @@ The device is rooted or jailbroken.
 | `property:<name>` | Android | A system property that a normal device does not have |
 | `selinux:off` | Android | SELinux does not enforce its rules |
 | `hidden:<path>` | iOS | A jailbreak file that the normal functions do not show |
-| `library:/var/jb` | iOS | A library of a jailbreak is loaded |
+| `library:/var/jb`, `library:.jbroot` | iOS | A library of a jailbreak is loaded |
 | `sandbox` | iOS | The app can write outside its sandbox |
 | `volume:writable` | iOS | The system volume is writable |
 
@@ -266,10 +266,22 @@ lock because of it.
 
 ### `emulator`
 
-An Android emulator or the iOS Simulator. `details` has `simulator` on iOS, and on Android what
-gave it away, such as `hardware:ranchu`, `product:…`, `model:…`, `device:…`, `file:…`,
-`property:…`, `fingerprint` or `manufacturer`. `playGames:…` is Google Play Games on PC, which
-honest users play on, see [limits](limits.md).
+An Android emulator, the iOS Simulator or a virtual iPhone, such as those of Corellium.
+
+| `details` | Platform | Meaning |
+|---|---|---|
+| `hardware:…`, `product:…`, `model:…`, `device:…`, `property:…`, `fingerprint`, `manufacturer` | Android | A name that emulators give their hardware |
+| `file:<path>` | Both | A file that only an emulator or a virtual iPhone has |
+| `app:<package>` | Android | A system app of an emulator, such as BlueStacks |
+| `renderer:<name>` | Android | A graphics driver that draws on a computer |
+| `playGames:<name>` | Android | Google Play Games on PC, which honest users play on, see [limits](limits.md) |
+| `simulator` | iOS | The iOS Simulator |
+| `board:<name>` | iOS | The main board of a virtual iPhone |
+| `virtualMachine` | iOS | The kernel says that it runs in a virtual machine |
+| `noGpu` | iOS | There is no GPU, which every iPhone has |
+
+On iOS, only `simulator` is `detected`. The signs of a virtual iPhone make it `unknown`, so they
+never lock the app: send them to your server as a sign of risk.
 
 ### `appIntegrity`
 

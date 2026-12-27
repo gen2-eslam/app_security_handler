@@ -226,6 +226,16 @@ final class ThreatDetectorTests: XCTestCase {
     XCTAssertEqual(
       check(probe(files: ["/var/jb", "/bin/bash"], hidden: ["/var/jb"])).details,
       ["hidden:/var/jb", "file:/bin/bash"])
+    XCTAssertEqual(check(probe(files: ["/cores/binpack"])).details, ["file:/cores/binpack"])
+    XCTAssertEqual(
+      check(probe(libraries: ["/private/preboot/1A/jb/a.dylib", "/var/jb/usr/lib/a.dylib"])).details,
+      ["library:/var/jb"])
+    XCTAssertEqual(
+      check(
+        probe(libraries: [
+          "/private/var/containers/Bundle/Application/.jbroot-1A2B3C4D5E6F7A8B/usr/lib/a.dylib"
+        ])
+      ).details, ["library:.jbroot"])
     XCTAssertEqual(check(probe(writable: true)).details, ["sandbox"])
     XCTAssertEqual(JailbreakDetector(onSimulator: true).check().state, .unknown)
     // Every Mac has this file.
@@ -289,6 +299,47 @@ final class ThreatDetectorTests: XCTestCase {
     // The process is valid.
     XCTAssertEqual(flags & 1, 1)
     XCTAssertNotNil(DebuggerDetector.processFlags())
+  }
+
+  func testTheKernelAndTheSystemLibraryAgreeOnTheProcess() throws {
+    var direct: Int32 = 0
+    XCTAssertTrue(ash_process_flags(&direct))
+    var info = kinfo_proc()
+    var size = MemoryLayout<kinfo_proc>.stride
+    var name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+    XCTAssertEqual(sysctl(&name, UInt32(name.count), &info, &size, nil, 0), 0)
+    // Other flags can change between the two questions.
+    XCTAssertEqual(direct & P_TRACED, info.kp_proc.p_flag & P_TRACED)
+    XCTAssertNotEqual(direct & P_LP64, 0)
+  }
+
+  func testVirtualIPhone() {
+    func check(
+      files: Set<String> = [], board: String = "D73AP", virtual: Bool = false, gpu: Bool = true,
+      onSimulator: Bool = false, onMac: Bool = false
+    ) -> DetectionResult {
+      SimulatorDetector(
+        probe: HardwareProbe(
+          exists: { files.contains($0) }, board: { board }, isVirtualMachine: { virtual },
+          hasGPU: { gpu }),
+        onSimulator: onSimulator, onMac: onMac
+      ).check()
+    }
+    XCTAssertEqual(check().state, .inactive)
+    // Only a sign of risk, which must not lock an app.
+    XCTAssertEqual(
+      check(files: ["/usr/libexec/corelliumd"]), .unknown("file:/usr/libexec/corelliumd"))
+    XCTAssertEqual(check(board: "VPHONE600AP"), .unknown("board:VPHONE600AP"))
+    XCTAssertEqual(check(virtual: true), .unknown("virtualMachine"))
+    XCTAssertEqual(check(gpu: false), .unknown("noGpu"))
+    XCTAssertEqual(
+      check(gpu: false, onSimulator: true),
+      DetectionResult(state: .active, details: ["simulator"]))
+    XCTAssertEqual(check(virtual: true, onMac: true).state, .inactive)
+    XCTAssertEqual(SimulatorDetector().check().details, ["simulator"])
+    // The real questions get an answer.
+    XCTAssertFalse(HardwareProbe().board().isEmpty)
+    XCTAssertTrue(HardwareProbe().hasGPU())
   }
 
   func testAppIntegrity() {
@@ -799,7 +850,8 @@ final class FunctionScannerTests: XCTestCase {
     for path in [
       "/var/jb/usr/lib/TweakInject/a.dylib", "/private/var/mobile/a.dylib",
       "/private/preboot/1A2B/dopamine-x/procursus/usr/lib/a.dylib",
-      "/Library/MobileSubstrate/DynamicLibraries/a.dylib",
+      "/Library/MobileSubstrate/DynamicLibraries/a.dylib", "/cores/binpack/usr/lib/a.dylib",
+      "/private/var/containers/Bundle/Application/.jbroot-1A2B3C4D5E6F7A8B/usr/lib/a.dylib",
     ] {
       XCTAssertTrue(FunctionScanner.isFromJailbreak(path), path)
     }

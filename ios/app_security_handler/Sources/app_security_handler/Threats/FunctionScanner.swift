@@ -100,10 +100,12 @@ enum FunctionScanner {
     #endif
     // A Mac can also run the app itself from a folder in /var.
     if onMac && path.hasPrefix("/var/") { return false }
+    // roothide keeps its libraries next to the apps.
+    if path.contains("/.jbroot-") { return true }
     if path.hasPrefix("/var/") { return !path.hasPrefix("/var/containers/Bundle/") }
     if path.hasPrefix("/preboot/") { return !path.hasPrefix("/preboot/Cryptexes/") }
     return [
-      "/Library/MobileSubstrate/", "/Library/TweakInject/", "/Library/Frameworks/CydiaSubstrate",
+      "/cores/", "/Library/MobileSubstrate/", "/Library/TweakInject/", "/Library/Frameworks/CydiaSubstrate",
       "/usr/lib/TweakInject/", "/usr/lib/frida/", "/usr/lib/substrate/",
     ].contains(where: path.hasPrefix)
   }

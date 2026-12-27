@@ -12,6 +12,12 @@ final class JailbreakDetector: ThreatDetector {
     "/usr/sbin/sshd", "/usr/bin/sshd", "/usr/libexec/sftp-server", "/bin/bash",
     "/usr/lib/libjailbreak.dylib", "/.installed_unc0ver", "/.bootstrapped_electra",
     "/.installed_dopamine", "/var/checkra1n.dmg", "/private/var/binpack",
+    "/cores/binpack",
+  ]
+
+  /// roothide gives its folder a random name, but always with the same start.
+  private static let libraryFolders = [
+    (path: "/var/jb/", name: "/var/jb"), (path: "/.jbroot-", name: ".jbroot"),
   ]
 
   private let probe: ProcessProbe
@@ -35,9 +41,10 @@ final class JailbreakDetector: ThreatDetector {
     }
     if probe.canWriteOutsideSandbox() { findings.append("sandbox") }
     if probe.isSystemWritable() { findings.append("volume:writable") }
-    if probe.loadedLibraries().contains(where: { $0.contains("/var/jb/") }) {
-      findings.append("library:/var/jb")
-    }
+    let libraries = probe.loadedLibraries()
+    findings += Self.libraryFolders.filter { folder in
+      libraries.contains { $0.contains(folder.path) }
+    }.map { "library:\($0.name)" }
     return DetectionResult(findings: findings)
   }
 }
