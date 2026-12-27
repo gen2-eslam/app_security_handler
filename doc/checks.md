@@ -303,6 +303,9 @@ them. Without them it is `unknown` with `notConfigured`, and debug builds say so
 If you see `certificate:` in your own app from Google Play, you probably used the hash of your
 upload key.
 
+If you sign with a quantum-safe key too (version 3.2 of the APK signature), Android 17 reports the
+quantum-safe certificate, and older versions the other one. List the hashes of both.
+
 ### `unofficialStore`
 
 The app did not come from Google Play or a store in `androidStores`, or from the App Store or

@@ -23,6 +23,7 @@ internal class ApkSignature(
         try {
             val blocks = signingBlock(path)?.let(::entries).orEmpty()
             sequenceOf(
+                blocks[V32].takeIf { sdkInt >= 37 }?.let(::hybridSigners),
                 blocks[V31].takeIf { sdkInt >= 33 }?.let { signers(it, hasVersions = true) },
                 blocks[V3].takeIf { sdkInt >= 28 }?.let { signers(it, hasVersions = true) },
                 blocks[V2]?.let { signers(it, hasVersions = false) },
@@ -83,6 +84,20 @@ internal class ApkSignature(
             }
         }
 
+    /**
+     * Android 17 can want two signatures, of which one is safe from quantum computers.
+     * That one is the app's identity, and the only one that Android itself reports.
+     */
+    private fun hybridSigners(block: ByteBuffer): List<ByteArray> {
+        val signers = signers(block, hasVersions = true)
+        return signers.filter(::isQuantumSafe).ifEmpty { signers }
+    }
+
+    private fun isQuantumSafe(certificate: ByteArray): Boolean {
+        val content = String(certificate, Charsets.ISO_8859_1)
+        return ML_DSA.any { it in content }
+    }
+
     /** The next part, which starts with its size. */
     private fun next(buffer: ByteBuffer): ByteBuffer = take(buffer, buffer.getInt())
 
@@ -104,6 +119,14 @@ internal class ApkSignature(
         const val V2 = 0x7109871a
         const val V3 = 0xf05368c0.toInt()
         const val V31 = 0x1b93ad61
+        const val V32 = 0x70e1c89f
+
+        /** The names of ML-DSA-65 and ML-DSA-87 in a certificate: 2.16.840.1.101.3.4.3.18 and 19. */
+        val ML_DSA =
+            listOf(18, 19).map {
+                val name = listOf(0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, it)
+                String(name.map(Int::toByte).toByteArray(), Charsets.ISO_8859_1)
+            }
         const val END_MAGIC = 0x06054b50
         const val END_SIZE = 22
         const val MAX_TAIL = 65535L + END_SIZE

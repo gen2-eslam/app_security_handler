@@ -33,7 +33,8 @@ internal class ApkSignatureTest {
         versions: IntRange? = null,
     ): ByteArray {
         val range = versions?.let { int(it.first) + int(it.last) } ?: ByteArray(0)
-        val certificates = sized(sized(certificate.toByteArray()), sized("older".toByteArray()))
+        val bytes = certificate.toByteArray(Charsets.ISO_8859_1)
+        val certificates = sized(sized(bytes), sized("older".toByteArray()))
         return sized(sized(sized("digest".toByteArray()), certificates, range), range, sized(), sized())
     }
 
@@ -68,7 +69,8 @@ internal class ApkSignatureTest {
         )
         apk.write(comment.toByteArray())
         file.writeBytes(apk.toByteArray())
-        return ApkSignature(DeviceProbe(), sdkInt).certificates(file.path).map(::String)
+        return ApkSignature(DeviceProbe(), sdkInt).certificates(file.path)
+            .map { String(it, Charsets.ISO_8859_1) }
     }
 
     private val v2 = entry(0x7109871a, signer("v2"))
@@ -83,6 +85,22 @@ internal class ApkSignatureTest {
         assertEquals(listOf("v3 new"), certificates(33, v2, v3, v31))
         assertEquals(listOf("v3.1"), certificates(34, v2, v3, v31, comment = "a comment"))
         assertEquals(listOf("v2"), certificates(34, v2))
+    }
+
+    @Test
+    fun `reads the quantum-safe signer that Android 17 uses`() {
+        for (last in listOf('\u0012', '\u0013')) {
+            val safe = "new \u0006\u0009\u0060\u0086\u0048\u0001\u0065\u0003\u0004\u0003$last key"
+            val both = listOf(signer("classic", 37..99), signer(safe, 37..99))
+            for (signers in listOf(both, both.reversed())) {
+                val v32 = entry(0x70e1c89f, *signers.toTypedArray())
+                assertEquals(listOf(safe), certificates(37, v2, v3, v31, v32))
+                // Older versions do not know it.
+                assertEquals(listOf("v3.1"), certificates(36, v2, v3, v31, v32))
+            }
+        }
+        val later = entry(0x70e1c89f, signer("a", 38..99), signer("b", 38..99))
+        assertEquals(listOf("v3.1"), certificates(37, v2, v3, v31, later))
     }
 
     @Test
