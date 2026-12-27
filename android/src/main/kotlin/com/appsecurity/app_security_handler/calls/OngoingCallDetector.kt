@@ -70,10 +70,15 @@ internal class OngoingCallDetector(
         return { handler.removeCallbacks(task) }
     }
 
-    private fun isCall(mode: Int) =
-        mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION
+    private fun isCall(mode: Int) = mode in CALL_MODES
 
     private companion object {
+        val CALL_MODES =
+            setOf(
+                AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION,
+                // The sound of the call goes to another device. Since Android 13.
+                AudioManager.MODE_CALL_REDIRECT, AudioManager.MODE_COMMUNICATION_REDIRECT,
+            )
         const val POLL_MILLIS = 1000L
     }
 }

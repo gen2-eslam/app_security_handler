@@ -47,6 +47,20 @@ internal class OngoingCallDetectorTest {
     }
 
     @Test
+    fun `a call whose sound goes to another device is still a call`() {
+        val listener = start(AudioManager.MODE_CALL_REDIRECT)
+        assertEquals(listOf(CallState.ONGOING), states)
+        listener.onModeChanged(AudioManager.MODE_NORMAL)
+        listener.onModeChanged(AudioManager.MODE_COMMUNICATION_REDIRECT)
+        listener.onModeChanged(AudioManager.MODE_IN_COMMUNICATION)
+        listener.onModeChanged(AudioManager.MODE_CALL_SCREENING)
+        assertEquals(
+            listOf(CallState.ONGOING, CallState.STOPPED, CallState.STARTED, CallState.STOPPED),
+            states,
+        )
+    }
+
+    @Test
     fun `asks again on older versions`() {
         val tasks = mutableListOf<Runnable>()
         val looper = mockStatic(Looper::class.java)
