@@ -16,6 +16,7 @@ class ServerVerification {
     required this.challenge,
     required this.verify,
     this.androidCloudProjectNumber,
+    this.androidKeyAttestation = false,
     this.iosAppAttest = false,
     this.timeout = const Duration(seconds: 15),
     this.reuseFor = const Duration(minutes: 10),
@@ -23,6 +24,11 @@ class ServerVerification {
   }) {
     if (androidCloudProjectNumber == null && !iosAppAttest) {
       throw ArgumentError('Set androidCloudProjectNumber or iosAppAttest');
+    }
+    if (androidKeyAttestation && androidCloudProjectNumber == null) {
+      throw ArgumentError(
+        'androidKeyAttestation needs androidCloudProjectNumber',
+      );
     }
   }
 
@@ -37,6 +43,12 @@ class ServerVerification {
   /// The number of the Google Cloud project that is linked in the Play Console.
   /// Without it, Android only uses the local checks.
   final int? androidCloudProjectNumber;
+
+  /// Also sends what the secure hardware of an Android device says about it, in
+  /// [IntegrityProof.keyAttestation]. Your server has to check it.
+  ///
+  /// Only works together with [androidCloudProjectNumber].
+  final bool androidKeyAttestation;
 
   /// Needs the App Attest capability in Xcode. Without it, iOS only uses the
   /// local checks.
@@ -110,6 +122,7 @@ class IntegrityProof {
     required this.challenge,
     required this.token,
     this.keyId,
+    this.keyAttestation,
   });
 
   final IntegrityProofType type;
@@ -123,10 +136,15 @@ class IntegrityProof {
   /// Only for App Attest.
   final String? keyId;
 
+  /// Only with `androidKeyAttestation`: the certificates of the key attestation
+  /// as base64, the one of the key first. Null if the device gave none.
+  final List<String>? keyAttestation;
+
   Map<String, Object?> toJson() => {
     'type': type.name,
     'challenge': challenge,
     'token': token,
     if (keyId != null) 'keyId': keyId,
+    if (keyAttestation != null) 'keyAttestation': keyAttestation,
   };
 }

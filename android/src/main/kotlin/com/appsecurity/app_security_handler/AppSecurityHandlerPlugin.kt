@@ -120,7 +120,13 @@ class AppSecurityHandlerPlugin :
                 // Flutter sends a small number as an Int.
                 call.argument<Number>("cloudProjectNumber")!!.toLong(),
                 call.argument<String>("challenge")!!,
-                onProof = result::success,
+                onProof = { proof ->
+                    if (call.argument<Boolean>("keyAttestation") == true) {
+                        threatChannel.addKeyAttestation(proof, call.argument("challenge")!!, result)
+                    } else {
+                        result.success(proof)
+                    }
+                },
                 onError = { result.error("playIntegrity", it.message, null) },
             )
             return

@@ -164,16 +164,18 @@ capital letters and digits, a version that does not look like `17.4.1`, or a `re
 | `challenge` | Required | Gets a random text from your server |
 | `verify` | Required | Sends the `IntegrityProof` and returns the `ServerVerdict` |
 | `androidCloudProjectNumber` | – | Turns on Play Integrity |
+| `androidKeyAttestation` | `false` | Also sends the key attestation. Needs `androidCloudProjectNumber` |
 | `iosAppAttest` | `false` | Turns on App Attest |
 | `timeout` | 15 seconds | For everything together |
 | `reuseFor` | 10 minutes | How long to use a verdict again |
 | `onFailure` | – | Called when the local checks took over |
 
-It throws an `ArgumentError` if neither platform is turned on.
+It throws an `ArgumentError` if neither platform is turned on, or if `androidKeyAttestation` is on
+without `androidCloudProjectNumber`.
 
 | Type | Fields |
 |---|---|
-| `IntegrityProof` | `type`, `challenge`, `token`, `keyId`, `toJson()` |
+| `IntegrityProof` | `type`, `challenge`, `token`, `keyId`, `keyAttestation`, `toJson()` |
 | `IntegrityProofType` | `playIntegrity`, `appAttestKey`, `appAttestAssertion` |
 | `ServerVerdict` | `isAppGenuine`, `isDeviceGenuine`, `isFromStore`, `ServerVerdict.fromJson()` |
 | `SecurityReporter` | See [its options](server.md#options-of-securityreporter) |

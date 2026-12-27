@@ -106,7 +106,7 @@ internal class ThreatChecks(
                     },
                     UnofficialStoreDetector { UnofficialStoreDetector.installerOf(packages, name) },
                     SecureHardwareDetector(keyStore::isHardwareBacked),
-                    BootloaderDetector(keyStore::attest, revokedKeys::containsAny),
+                    BootloaderDetector(keyStore::attest, revokedKeys::containsAny, name),
                     deviceBinding,
                     TimeSpoofingDetector(TimeSpoofingDetector::androidNetworkTime),
                     AdbDetector({ Settings.Global.getInt(context.contentResolver, it, 0) }),

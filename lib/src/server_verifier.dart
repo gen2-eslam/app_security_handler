@@ -75,6 +75,7 @@ class ServerVerifier {
     final result = await _platform.requestIntegrityProof(
       challenge,
       androidCloudProjectNumber: _settings.androidCloudProjectNumber,
+      androidKeyAttestation: _settings.androidKeyAttestation,
     );
     final verdict = await _settings.verify(result.proof);
     final keyId = result.proof.keyId;

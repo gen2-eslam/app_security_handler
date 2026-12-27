@@ -20,7 +20,7 @@
 | Debugger | Both | `TracerPid` and `Debug` on Android, `P_TRACED` from the kernel on iOS |
 | Emulator | Android | Names of the hardware, files, system apps and `GL_RENDERER` |
 | Emulator | iOS | The Simulator, and for virtual iPhones a file, `hw.model`, `kern.hv_vmm_present` and Metal |
-| Bootloader | Android | The root of trust in a hardware key attestation, checked up to Google's root and against its list of revoked keys |
+| Bootloader | Android | The root of trust in a hardware key attestation, checked up to Google's root, for the app's own name and against Google's list of revoked keys |
 | App integrity | Both | The signing certificate on Android, the bundle ID and team ID on iOS |
 | Store | Both | The installer on Android, a provisioning profile on iOS |
 | Device binding | Both | A hashed Android ID, or a random ID in the iOS Keychain |

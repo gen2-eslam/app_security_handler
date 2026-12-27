@@ -390,6 +390,7 @@ and checks the signature up to Google.
 | `revokedKey` | `detected` | The key is on Google's list of revoked keys |
 | `softwareAttestation` | `unknown` | The statement did not come from secure hardware |
 | `untrustedRoot`, `wrongChallenge` | `unknown` | The statement cannot be trusted |
+| `wrongApp` | `unknown` | The statement was made for another app |
 | `noRevocationList` | `unknown` | The list could not be downloaded. Your app needs `INTERNET` |
 
 It downloads Google's public list at most once a day. Nothing about the user or the device is in

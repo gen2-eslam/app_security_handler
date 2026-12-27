@@ -17,6 +17,7 @@ import java.security.cert.X509Certificate
 internal class BootloaderDetector(
     private val attest: (ByteArray) -> List<X509Certificate>,
     private val isAnyRevoked: (List<BigInteger>) -> Boolean?,
+    private val packageName: String,
     private val trustedRoots: Set<String> = GOOGLE_ROOTS,
 ) : ThreatDetector {
     override val id = "bootloader"
@@ -32,7 +33,7 @@ internal class BootloaderDetector(
         val extension =
             chain.firstOrNull()?.getExtensionValue(KeyAttestation.OID)
                 ?: return unknown("notSupported")
-        return evaluate(KeyAttestation.parse(extension), challenge, isFromGoogle(chain)) {
+        return evaluate(KeyAttestation.parse(extension), challenge, packageName, isFromGoogle(chain)) {
             isAnyRevoked(chain.map { it.serialNumber })
         }
     }
@@ -61,9 +62,19 @@ internal class BootloaderDetector(
                 "448683040b314116a2de8d318812da1d14ee2102a661859d8a8750ab1e4234c1",
             )
 
+        /** Such as a real statement that another app or device was asked for. */
+        private fun isForAnotherApp(
+            packages: List<String>,
+            packageName: String,
+        ) = packages.isNotEmpty() && packageName !in packages && UNKNOWN_PACKAGE !in packages
+
+        /** What Android writes when it could not find the name. */
+        private const val UNKNOWN_PACKAGE = "UnknownPackage"
+
         fun evaluate(
             attestation: KeyAttestation,
             challenge: ByteArray,
+            packageName: String,
             isFromGoogle: Boolean,
             isRevoked: () -> Boolean?,
         ): DetectionResult {
@@ -83,6 +94,7 @@ internal class BootloaderDetector(
             return when {
                 findings.isNotEmpty() -> resultOf(findings)
                 !attestation.challenge.contentEquals(challenge) -> unknown("wrongChallenge")
+                isForAnotherApp(attestation.packages, packageName) -> unknown("wrongApp")
                 !isFromGoogle -> unknown("untrustedRoot")
                 // Asked last, because it can need a download.
                 else ->

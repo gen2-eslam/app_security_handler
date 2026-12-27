@@ -114,10 +114,15 @@ class MethodChannelSecurity implements SecurityPlatform {
   Future<({IntegrityProof proof, bool provesBootloader})> requestIntegrityProof(
     String challenge, {
     required int? androidCloudProjectNumber,
+    required bool androidKeyAttestation,
   }) async {
     final map = (await _methods.invokeMapMethod<String, Object?>(
       'requestIntegrityProof',
-      {'challenge': challenge, 'cloudProjectNumber': androidCloudProjectNumber},
+      {
+        'challenge': challenge,
+        'cloudProjectNumber': androidCloudProjectNumber,
+        if (androidKeyAttestation) 'keyAttestation': true,
+      },
     ))!;
     return (
       proof: IntegrityProof(
@@ -125,6 +130,7 @@ class MethodChannelSecurity implements SecurityPlatform {
         challenge: challenge,
         token: map['token']! as String,
         keyId: map['keyId'] as String?,
+        keyAttestation: (map['keyAttestation'] as List?)?.cast<String>(),
       ),
       provesBootloader: map['provesBootloader'] == true,
     );

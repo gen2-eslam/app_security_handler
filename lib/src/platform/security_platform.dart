@@ -48,6 +48,7 @@ abstract interface class SecurityPlatform {
   Future<({IntegrityProof proof, bool provesBootloader})> requestIntegrityProof(
     String challenge, {
     required int? androidCloudProjectNumber,
+    required bool androidKeyAttestation,
   });
 
   /// Keeps the App Attest key for the next proof, or forgets it.

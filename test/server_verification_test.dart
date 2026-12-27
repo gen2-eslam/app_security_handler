@@ -71,6 +71,7 @@ void main() {
     Future<String> Function()? challenge,
     int? project = 123,
     bool appAttest = true,
+    bool keyAttestation = false,
     Duration timeout = const Duration(seconds: 5),
     Duration reuseFor = const Duration(minutes: 10),
   }) => handler.configure(
@@ -80,6 +81,7 @@ void main() {
         verify: (proof) async => verify(proof),
         androidCloudProjectNumber: project,
         iosAppAttest: appAttest,
+        androidKeyAttestation: keyAttestation,
         timeout: timeout,
         reuseFor: reuseFor,
         onFailure: failures.add,
@@ -112,6 +114,34 @@ void main() {
         challenge: () async => '',
         verify: (_) async => _good,
       ),
+      throwsArgumentError,
+    );
+  });
+
+  test('sends the key attestation only when it is asked for', () async {
+    final sent = <Map<String, Object?>>[];
+    ServerVerdict verify(IntegrityProof proof) {
+      sent.add(proof.toJson());
+      return _good;
+    }
+
+    configure(verify);
+    await handler.checkThreat(SecurityThreat.bootloader);
+    expect(proofs.single.arguments, isNot(contains('keyAttestation')));
+    expect(sent.single, isNot(contains('keyAttestation')));
+
+    proof = () => {
+      'type': 'playIntegrity',
+      'token': 't',
+      'provesBootloader': true,
+      'keyAttestation': <Object?>['a', 'b'],
+    };
+    configure(verify, keyAttestation: true);
+    await handler.checkThreat(SecurityThreat.bootloader);
+    expect((proofs.last.arguments as Map)['keyAttestation'], isTrue);
+    expect(sent.last['keyAttestation'], ['a', 'b']);
+    expect(
+      () => configure(verify, project: null, keyAttestation: true),
       throwsArgumentError,
     );
   });

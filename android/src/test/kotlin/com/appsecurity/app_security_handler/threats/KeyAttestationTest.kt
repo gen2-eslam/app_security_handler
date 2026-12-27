@@ -38,7 +38,24 @@ internal class KeyAttestationTest {
         locked: Boolean = true,
         state: Int = 0,
         challenge: ByteArray = this.challenge,
+        packages: List<String>? = listOf("com.app"),
     ): ByteArray {
+        val applicationId =
+            packages?.let { names ->
+                val infos =
+                    names.map { der(listOf(0x30), octets(it.toByteArray()), integer(1)) }
+                // 709 as a long-form context tag.
+                der(
+                    listOf(0xbf, 0x85, 0x45),
+                    octets(
+                        der(
+                            listOf(0x30),
+                            der(listOf(0x31), *infos.toTypedArray()),
+                            der(listOf(0x31), octets(ByteArray(32))),
+                        ),
+                    ),
+                )
+            } ?: ByteArray(0)
         val rootOfTrust =
             der(
                 // 704 as a long-form context tag.
@@ -56,7 +73,7 @@ internal class KeyAttestationTest {
                 listOf(0x30),
                 integer(4), enumerated(level), integer(41), enumerated(level),
                 octets(challenge), octets(ByteArray(0)),
-                der(listOf(0x30), der(listOf(0xbf, 0x85, 0x3d), integer(1))),
+                der(listOf(0x30), der(listOf(0xbf, 0x85, 0x3d), integer(1)), applicationId),
                 der(listOf(0x30), der(listOf(0xa2), integer(3)), rootOfTrust),
             ),
         )
@@ -83,7 +100,7 @@ internal class KeyAttestationTest {
         isFromGoogle: Boolean = true,
         asked: ByteArray = challenge,
         isRevoked: () -> Boolean? = { false },
-    ) = BootloaderDetector.evaluate(KeyAttestation.parse(extension), asked, isFromGoogle, isRevoked)
+    ) = BootloaderDetector.evaluate(KeyAttestation.parse(extension), asked, "com.app", isFromGoogle, isRevoked)
 
     @Test
     fun `only a locked, verified and proven device is clean`() {
@@ -91,6 +108,27 @@ internal class KeyAttestationTest {
         assertEquals(DetectionState.UNKNOWN, evaluate(extension(level = 0)).state)
         assertEquals(DetectionState.UNKNOWN, evaluate(extension(), isFromGoogle = false).state)
         assertEquals(DetectionState.UNKNOWN, evaluate(extension(), asked = ByteArray(32)).state)
+    }
+
+    @Test
+    fun `does not trust a statement that was made for another app`() {
+        assertEquals(
+            listOf("com.other", "com.app"),
+            KeyAttestation.parse(extension(packages = listOf("com.other", "com.app"))).packages,
+        )
+        assertEquals(
+            listOf("wrongApp"),
+            evaluate(extension(packages = listOf("com.other"))).details,
+        )
+        // Apps can share a key store, and Android does not always know the name.
+        for (packages in listOf(listOf("com.other", "com.app"), listOf("UnknownPackage"), null)) {
+            assertEquals(DetectionState.INACTIVE, evaluate(extension(packages = packages)).state)
+        }
+        // A bad answer still counts.
+        assertEquals(
+            listOf("unlocked"),
+            evaluate(extension(locked = false, packages = listOf("com.other"))).details,
+        )
     }
 
     @Test
@@ -135,6 +173,7 @@ internal class KeyAttestationTest {
                 listOf(certificate(1, extension(challenge = it)), certificate(2, middle), certificate(3))
             },
             isAnyRevoked = { serials -> serials.any { it.toLong() == revoked } },
+            packageName = "com.app",
             trustedRoots = setOf(root),
         ).check()
     }

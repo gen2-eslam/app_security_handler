@@ -10,12 +10,15 @@ internal data class KeyAttestation(
     val isFromHardware: Boolean,
     val challenge: ByteArray,
     val rootOfTrust: RootOfTrust?,
+    /** The apps that Android made the key for. Empty if it does not say. */
+    val packages: List<String> = emptyList(),
 ) {
     data class RootOfTrust(val isLocked: Boolean, val bootState: Int)
 
     companion object {
         const val OID = "1.3.6.1.4.1.11129.2.1.17"
         private const val ROOT_OF_TRUST_TAG = 704
+        private const val APPLICATION_ID_TAG = 709
 
         /**
          * Reads the value of the [OID] extension, as Java returns it: wrapped in
@@ -29,7 +32,21 @@ internal data class KeyAttestation(
                 fields[7].children().firstOrNull { it.tag == ROOT_OF_TRUST_TAG }
                     ?.children()?.single()?.children()
                     ?.let { RootOfTrust(it[1].value.single() != 0.toByte(), it[2].value.single().toInt()) }
-            return KeyAttestation(fields[1].value.single() != 0.toByte(), fields[4].value, rootOfTrust)
+            return KeyAttestation(
+                fields[1].value.single() != 0.toByte(),
+                fields[4].value,
+                rootOfTrust,
+                packages(fields[6]),
+            )
+        }
+
+        /** An OCTET STRING with the names and versions of the apps, and their signatures. */
+        private fun packages(softwareEnforced: Der): List<String> {
+            val id =
+                softwareEnforced.children().firstOrNull { it.tag == APPLICATION_ID_TAG }
+                    ?: return emptyList()
+            val names = Der.read(id.children().single().value).single().children().first()
+            return names.children().map { it.children().first().value.decodeToString() }
         }
     }
 }

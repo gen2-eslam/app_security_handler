@@ -28,6 +28,7 @@ sensitive requests, such as payments, from a session without a recent good verdi
 security.configure(SecurityConfig(
   serverVerification: ServerVerification(
     androidCloudProjectNumber: 123456789012, // Leave out to skip Android
+    androidKeyAttestation: true, // Optional, see "Key attestation"
     iosAppAttest: true, // Leave out to skip iOS
     challenge: () => api.integrityChallenge(),
     verify: (proof) async =>
@@ -69,10 +70,12 @@ SHA-256 hash: as base64 in `requestHash` on Android, and as `clientDataHash` on 
 ## Checking the proof
 
 The app sends this, where `type` is `playIntegrity`, `appAttestKey` or
-`appAttestAssertion`, and `keyId` is only there on iOS:
+`appAttestAssertion`, and `keyId` is only there on iOS. `keyAttestation` is only there on
+Android, if you turned it on and the device gave one:
 
 ```json
-{ "type": "playIntegrity", "challenge": "...", "token": "...", "keyId": "..." }
+{ "type": "playIntegrity", "challenge": "...", "token": "...", "keyId": "...",
+  "keyAttestation": ["..."] }
 ```
 
 First check that the challenge is yours and was not used before.
@@ -120,6 +123,45 @@ If you also publish outside Google Play, leave out `isFromStore`, and `isAppGenu
 too if another store signs the app with its own key. The local checks then use
 `androidStores` and `androidCertificateHashes`. Devices without Google Play, such as
 new Huawei phones, always use the local checks.
+
+### Key attestation
+
+Optional, on Android. With `androidKeyAttestation: true`, the proof also has the statement of
+the device's secure hardware: a list of certificates as base64, the one of the key first. The
+package checks such a statement on the device for `bootloader`, but there a hook can change the
+result. On your server it cannot. It also says more than Play Integrity: the state of the
+bootloader on every Android version, and the date of the security update.
+
+Use a maintained library, such as Google's
+[keyattestation](https://github.com/android/keyattestation) for Kotlin, and check that:
+
+1. The attestation came from the `TrustedEnvironment` or `StrongBox`, and not from `Software`.
+2. The certificates lead to one of
+   [Google's roots](https://android.googleapis.com/attestation/root).
+3. The challenge in it is the SHA-256 hash of your challenge, as 32 bytes.
+4. `attestationApplicationId` has your package name and the SHA-256 hash of your signing
+   certificate.
+5. `deviceLocked` is true and `verifiedBootState` is `Verified`.
+6. No certificate is on
+   [the list of revoked keys](https://android.googleapis.com/attestation/status).
+7. `osPatchLevel` is not older than you accept.
+
+What a failure means:
+
+- **2 to 5:** return `isDeviceGenuine: false`. For 5, that includes honest devices with another
+  system, such as GrapheneOS.
+- **1, or `keyAttestation` is missing:** a tool may have blocked it, but some honest devices
+  have no attestation from hardware either. Do not return `false` for this alone.
+- **6 and 7:** an honest device can have a revoked key, because makers share keys between
+  devices, or an old system.
+
+For the last two groups, decide by the risk: for example, allow reading and refuse payments.
+
+**This raises the cost, and is not proof.** An attacker can pass your challenge on to a clean
+phone that runs your app and send you its real answer
+([how](https://blog.quarkslab.com/bypassing-android-hardware-attestation.html)). So accept each
+challenge once and only for a short time, combine it with Play Integrity, and look for one
+device that answers for many accounts.
 
 ### App Attest
 

@@ -72,6 +72,9 @@ signals instead of blocking the user on it alone.
   between many devices, so an honest device can have one too. A stolen key that
   Google does not know yet passes. Systems signed by others, such as GrapheneOS,
   are reported as `selfSignedSystem`.
+- `bootloader` can be fooled by a real statement from another, clean device that runs your app
+  too. Your server can make that harder, but not impossible, see
+  [server verification](server_verification.md#key-attestation).
 - For that list, `bootloader` downloads a public file from
   `android.googleapis.com` at most once a day, and only if the rest of the check
   is clean. Nothing about the user or device is in the request. It needs your app
