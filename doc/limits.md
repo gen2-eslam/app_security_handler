@@ -1,0 +1,114 @@
+# Limits
+
+What the package cannot see or do, and what can cause a false alarm.
+
+## Read this before you block a user
+
+Treat the result as a risk signal, not proof. Log it on your server with other
+signals instead of blocking the user on it alone.
+
+- A VPN on the router cannot be seen from the device.
+- On Android, a VPN that the user set to exclude your app is not reported.
+- On iOS, `__SCOPED__` is not documented by Apple and may change.
+- On iOS, a tunnel opened for another reason, such as a local ad blocker, is
+  reported as a VPN.
+- The iOS Simulator uses the Mac's network. Test on a real device.
+- A passcode that is set can still be weak. The check cannot see its length or
+  type.
+- The iOS Simulator has no passcode setting. Test the passcode check on a real
+  device.
+- Developer mode does not mean that the device is attacked: developers use their
+  own phones too. It also does not tell you whether USB debugging is on.
+- A screenshot is reported after it is taken, without the image.
+- While blocking is on, Android 14 or later can still report `taken` for an
+  attempt, although the image does not show your app.
+- On Android, only screenshots taken with the hardware buttons are reported, and
+  Android tells the user that your app detected it.
+- `onScreenshot` does not report screen recording. Use `onScreenRecording`.
+- On iOS, mirroring such as AirPlay counts as a recording, so the cover also
+  appears then.
+- On iOS, the cover closes the keyboard when it appears.
+- On iOS, the user sees the black cover too, the first moment of a recording can
+  still show the content, and the cover does not block screenshots.
+- On iOS, `iosSecureField` does not cover the keyboard or windows above the app,
+  such as those of other plugins.
+- A file that the user opens in or shares with another app is not protected.
+- Screenshot blocking covers the Flutter activity. Dialogs and activities opened by
+  other plugins need `setNativeWindowProtection` too.
+- Tools that hide root, a jailbreak or Frida can defeat these checks. For strong
+  proof, use [server verification](server_verification.md) too.
+- `code:` in the details of `hooks` means that code in memory differs from its file,
+  for example `code:libc.so`. That finds hooks of tools without a known name. A tool
+  in the kernel can hide the change.
+- `table:` and `method:` in the details of `hooks` mean that a function now leads to
+  other code, for example `method:File.exists`. Only some Java and Objective-C
+  methods are watched. An SDK in your app that hooks functions can cause this too.
+- On iOS, `code:generated` is only reported together with another finding, because
+  iOS itself can make code in memory.
+- `changedCodeAllowed` in the details of `debugger` on iOS means that iOS accepts
+  changed code in the app. A debugger causes that, and so do many jailbreaks.
+- `apk:` in the details of `appIntegrity` is a certificate read from the APK file, and
+  `signature:` is the team in the signature of the iOS app.
+- The iOS checks for TrollStore, hidden files and libraries, and a writable system
+  volume have not been tested on a real device with a jailbreak or TrollStore.
+- Some SDKs change system code themselves, for example to measure performance, and a
+  native debugger does so for breakpoints. Test your release build on real devices
+  before you block users because of `code:`. On iOS it has only been tested in the
+  Simulator.
+- On Android the files are read with direct system calls, so hooks of Java and libc
+  do not hide them. On 32-bit devices the calls go through libc. This part is C++, so
+  building your app needs the Android NDK and CMake.
+- Frida's port is only checked on Android if your app has the `INTERNET`
+  permission. Another program could use the same port.
+- `bootloader` is `detected` with `revokedKey` when the device's attestation key is
+  on Google's list of revoked keys, which fakes often use. Makers can share a key
+  between many devices, so an honest device can have one too. A stolen key that
+  Google does not know yet passes. Systems signed by others, such as GrapheneOS,
+  are reported as `selfSignedSystem`.
+- For that list, `bootloader` downloads a public file from
+  `android.googleapis.com` at most once a day, and only if the rest of the check
+  is clean. Nothing about the user or device is in the request. It needs your app
+  to have the `INTERNET` permission. Without a list from the last seven days, the
+  result is `unknown` with `noRevocationList`.
+- `adb` and developer mode are `unknown` instead of off on Android 17, which can
+  hide these settings from apps.
+- `unsecureWifi` is `unknown` while a VPN is running.
+- `multiInstance` finds apps that run others inside themselves, and Xiaomi-style
+  clones. It does not report work profiles or other users.
+- `automation` reports that Appium is installed, not that it is in use now.
+- `emulator` also reports Google Play Games on PC, which honest users play on. If your
+  app supports it, leave `emulator` out of the threats that lock the app.
+- On iOS, the team ID is read from the app's own signature. If that cannot be read, it
+  comes from the Keychain group, where some old apps have another prefix.
+- `root` is `unknown` for an iOS app on a Mac, which has files that only a jailbreak has
+  on an iPhone.
+- On iOS, apps from an alternative marketplace in the EU are not reported by
+  `unofficialStore`, and `deviceIdChanged` can also change with test builds.
+- `root` and `unofficialStore` are `unknown` in the iOS Simulator.
+- `biometricsChanged` compares with its first check, so it cannot see an earlier change.
+  On Android it only sees strong (class 3) biometrics, and removing one of several does
+  not count. On iOS it does, but Apple says a major iOS update can rarely look like a
+  change too.
+- `untrustedAccessibility` also reports an honest app that was not installed from a
+  store. It cannot see malware that came from the store or with the system.
+- `scanForMalware` compares what Android says about other apps. It does not read their code
+  or memory, and with `trustedInstallers` it does not judge apps from those stores. New
+  malware often changes its name, file and certificate, so block lists alone miss it.
+- Many honest devices no longer get updates. Set the minimum for `outdatedSystem` low.
+- With `setNativeWindowProtection`, a dialog is open for a moment before it is protected.
+  Popups that never take the focus are not covered.
+- On Android, `copySensitive` cannot remove the text while the app is in the background.
+  It does so when the user returns, and not at all if the app was closed.
+- `trafficInterception` only tells you that someone could read the traffic. Companies,
+  schools and some ad blockers use a proxy or a certificate too. To stop it, use
+  [certificate pinning](certificate_pinning.md).
+- `trafficInterception` does not see a proxy on the router or in a VPN, and on iOS not a
+  certificate that the user added. A certificate that was mounted over those of Android is
+  reported by `root` instead, as `mount:cacerts`.
+- `untrustedKeyboard` trusts every keyboard from the store and the system, and those can
+  send what is typed to their maker too.
+- `insecureSettings` does not see which files a backup leaves out, or http that Android
+  allows for single domains. An exported part can be safe if it checks its callers.
+- The http settings do not apply to Dart's `HttpClient`, which can always use plain http.
+  [`pinnedHttpClient`](certificate_pinning.md) refuses it.
+- Nothing can stop someone from photographing the screen with another device.

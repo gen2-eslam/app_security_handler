@@ -7,11 +7,11 @@ Pod::Spec.new do |s|
   s.version          = '1.4.0'
   s.summary          = 'Runtime security checks for Flutter apps.'
   s.description      = <<-DESC
-Runtime security checks for Flutter apps, starting with VPN detection.
+Finds jailbroken devices, hooks and changed apps, and protects sensitive screens.
                        DESC
-  s.homepage         = 'http://example.com'
+  s.homepage         = 'https://github.com/gen2-eslam/app_security_handler'
   s.license          = { :type => 'MPL-2.0', :file => '../LICENSE' }
-  s.author           = { 'Your Company' => 'email@example.com' }
+  s.author           = 'gen2-eslam'
   s.source           = { :path => '.' }
   s.source_files = 'app_security_handler/Sources/**/*.{swift,h,c}'
   s.public_header_files = 'app_security_handler/Sources/app_security_handler_native/include/*.h'

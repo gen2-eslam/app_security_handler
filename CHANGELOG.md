@@ -1,6 +1,7 @@
 ## Unreleased
 
 * Android: `emulator` also finds Google Play Games on PC, and more names of old emulators.
+* Add full documentation in `doc/`, a shorter README and a guide for contributors.
 
 ## 1.4.0
 
