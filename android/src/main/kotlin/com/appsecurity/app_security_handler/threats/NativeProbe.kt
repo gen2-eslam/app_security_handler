@@ -1,5 +1,6 @@
 package com.appsecurity.app_security_handler.threats
 
+import java.io.File
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
@@ -39,6 +40,20 @@ internal class NativeProbe private constructor() : DeviceProbe() {
                 methods[index].let { "method:${it.declaringClass.simpleName}.${it.name}" }
             }.distinct() // Methods with the same name.
     }
+
+    override fun differentAnswers(): List<String> =
+        AnswerComparison(
+            nativeExists = ::exists,
+            nativeProperty = ::property,
+            javaExists = { File(it).exists() },
+            javaProperty = ::javaProperty,
+        ).differences()
+
+    /** Android's own method, which apps can only call by its name. */
+    private fun javaProperty(name: String): String =
+        Class.forName("android.os.SystemProperties")
+            .getDeclaredMethod("get", String::class.java)
+            .invoke(null, name) as String
 
     private fun ByteArray.toLines() = decodeToString().lines().dropLastWhile(String::isEmpty)
 

@@ -1,3 +1,8 @@
+## Unreleased
+
+* Android: `hooks` compares the answers of `File.exists` and `SystemProperties.get` with those
+  of the system, and reports a difference as `answer:<class>.<name>`.
+
 ## 1.5.0
 
 * Android: `emulator` also finds Google Play Games on PC, and more names of old emulators.

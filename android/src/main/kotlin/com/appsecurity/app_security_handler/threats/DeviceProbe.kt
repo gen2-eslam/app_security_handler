@@ -53,6 +53,9 @@ internal open class DeviceProbe {
     /** Functions that now lead to code that is in no library, or in one of a root tool. */
     open fun changedFunctions(): List<String> = emptyList()
 
+    /** Java methods that give another answer than the system itself. */
+    open fun differentAnswers(): List<String> = emptyList()
+
     open fun property(name: String): String =
         try {
             val process = ProcessBuilder("getprop", name).redirectErrorStream(true).start()

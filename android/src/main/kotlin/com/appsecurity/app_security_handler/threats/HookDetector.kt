@@ -8,7 +8,8 @@ import com.appsecurity.app_security_handler.detectors.ThreatDetector
  *
  * Most checks look for known names, which a changed version can avoid. The code
  * check does not need a name: it compares the code in memory with its file. Nor
- * does the function check: it finds functions that now lead to other code.
+ * does the function check: it finds functions that now lead to other code. The last
+ * one finds Java methods that give wrong answers, however they were replaced.
  */
 internal class HookDetector(
     private val probe: DeviceProbe,
@@ -30,6 +31,7 @@ internal class HookDetector(
                 if (open.any { file -> PIPES.any { it in file } }) add("pipe")
                 modifiedCode.orEmpty().forEach { add("code:$it") }
                 addAll(probe.changedFunctions())
+                addAll(probe.differentAnswers())
                 CLASSES.filter(probe::hasClass).forEach { add("class:$it") }
                 if (probe.isLocalPortOpen(FRIDA_PORT)) add("port:$FRIDA_PORT")
             }

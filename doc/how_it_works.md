@@ -16,7 +16,7 @@
 | Screen recording cover | iOS | A black `UIWindow` above the app |
 | Root | Android | `su` files, root apps, build tags, system properties and mounts |
 | Jailbreak | iOS | Known files, and writing outside the sandbox |
-| Hooks | Both | Code that was changed in memory, loaded libraries and Frida's port, and on Android thread names, open files and Xposed classes |
+| Hooks | Both | Code that was changed in memory, loaded libraries and Frida's port, and on Android thread names, open files, Xposed classes and Java methods that give another answer than the system |
 | Debugger | Both | `TracerPid` and `Debug` on Android, `P_TRACED` on iOS |
 | Bootloader | Android | The root of trust in a hardware key attestation, checked up to Google's root and against its list of revoked keys |
 | App integrity | Both | The signing certificate on Android, the bundle ID and team ID on iOS |

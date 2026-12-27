@@ -30,6 +30,7 @@ private class FakeProbe(
     private val openFiles: List<String> = emptyList(),
     private val modifiedCode: List<String>? = emptyList(),
     private val changedFunctions: List<String> = emptyList(),
+    private val differentAnswers: List<String> = emptyList(),
 ) : DeviceProbe() {
     override fun exists(path: String) = path in files
 
@@ -48,6 +49,8 @@ private class FakeProbe(
     override fun modifiedCode() = modifiedCode
 
     override fun changedFunctions() = changedFunctions
+
+    override fun differentAnswers() = differentAnswers
 
     companion object {
         val CLEAN =
@@ -120,6 +123,10 @@ internal class ThreatDetectorsTest {
         assertEquals(
             detected("table:libart.so"),
             HookDetector(FakeProbe(changedFunctions = listOf("table:libart.so"))).check(),
+        )
+        assertEquals(
+            detected("answer:File.exists"),
+            HookDetector(FakeProbe(differentAnswers = listOf("answer:File.exists"))).check(),
         )
         assertEquals(UNKNOWN, HookDetector(FakeProbe(modifiedCode = null)).check().state)
     }

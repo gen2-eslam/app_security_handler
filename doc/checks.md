@@ -247,6 +247,7 @@ A hooking framework such as Frida or LSPosed is inside the app, or code was chan
 | `code:<library>` | Both | Code in memory differs from its file |
 | `method:<class>.<name>` | Both | A watched function now leads to other code |
 | `table:<name>` | Both | A function table now leads to other code |
+| `answer:<class>.<name>` | Android | A Java method gives another answer than the system itself. Only `File.exists` and `SystemProperties.get` |
 | `pipe` | Android | An open file that Frida uses |
 | `class:<name>` | Android | A class of Xposed or Substrate |
 | `hidden:<library>` | iOS | A loaded library that the list of libraries does not show |

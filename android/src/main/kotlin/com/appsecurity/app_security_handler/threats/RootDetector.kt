@@ -19,7 +19,7 @@ internal class RootDetector(
     override fun check(): DetectionResult =
         resultOf(
             buildList {
-                SU_FOLDERS.map { "$it/su" }.plus(ROOT_FILES).filter(probe::exists).forEach {
+                PATHS.filter(probe::exists).forEach {
                     add("file:$it")
                 }
                 ROOT_APPS.filter(isInstalled).forEach { add("app:$it") }
@@ -63,6 +63,8 @@ internal class RootDetector(
                 "/system/app/Superuser.apk", "/system/app/SuperSU.apk", "/sbin/.magisk",
                 "/debug_ramdisk/.magisk", "/system/bin/magisk", "/system/xbin/daemonsu",
             )
+
+        val PATHS = SU_FOLDERS.map { "$it/su" } + ROOT_FILES
 
         /** Also listed under queries in the manifest, or Android hides them. */
         val ROOT_APPS =

@@ -43,6 +43,13 @@ signals instead of blocking the user on it alone.
 - `table:` and `method:` in the details of `hooks` mean that a function now leads to
   other code, for example `method:File.exists`. Only some Java and Objective-C
   methods are watched. An SDK in your app that hooks functions can cause this too.
+- No `method:` in the details of `hooks` does not mean that no Java method was replaced.
+  On Android 17, Frida left the method alone and changed code in `libart.so` that many
+  methods share. That is reported as `code:libart.so`, without the name of the method.
+- `answer:` in the details of `hooks` means that Java and the system gave different answers
+  to the same question, for example `answer:File.exists`. Only `File.exists` and
+  `SystemProperties.get` are compared, for the files of root tools and a few properties. A
+  replaced method that still gives the right answers, or that fails, is not found this way.
 - On iOS, `code:generated` is only reported together with another finding, because
   iOS itself can make code in memory.
 - `changedCodeAllowed` in the details of `debugger` on iOS means that iOS accepts
