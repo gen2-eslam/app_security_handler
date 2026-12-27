@@ -15,10 +15,10 @@
 | Screen recording | iOS | `UIScreen.isCaptured` and `capturedDidChangeNotification` |
 | Screen recording cover | iOS | A black `UIWindow` above the app |
 | Root | Android | `su` and `magisk` files, also in the folders of `PATH`, root apps, build tags, system properties and mounts |
-| Jailbreak | iOS | Known files, and writing outside the sandbox |
-| Hooks | Both | Code that was changed in memory, loaded libraries and Frida's port, and on Android thread names, open files, Xposed classes and Java methods that give another answer than the system |
-| Debugger | Both | `TracerPid` and `Debug` on Android, `P_TRACED` from the kernel on iOS |
-| Emulator | Android | Names of the hardware, files, system apps and `GL_RENDERER` |
+| Jailbreak | iOS | Known files, writing outside the sandbox, and mounts |
+| Hooks | Both | Code that was changed in memory, loaded libraries, where they are from, and Frida's port, and on Android thread names, open files, Xposed classes and Java methods that give another answer than the system |
+| Debugger | Both | `TracerPid` of every thread and `Debug` on Android, `P_TRACED` from the kernel on iOS |
+| Emulator | Android | Names of the hardware, files, system apps, `GL_RENDERER` and sensors |
 | Emulator | iOS | The Simulator, and for virtual iPhones a file, `hw.model`, `kern.hv_vmm_present` and Metal |
 | Bootloader | Android | The root of trust in a hardware key attestation, checked up to Google's root, for the app's own name and against Google's list of revoked keys |
 | App integrity | Both | The signing certificate on Android, the bundle ID and team ID on iOS |

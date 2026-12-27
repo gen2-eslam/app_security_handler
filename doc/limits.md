@@ -93,6 +93,10 @@ signals instead of blocking the user on it alone.
 - On iOS, the signs of a virtual iPhone (`file:`, `board:`, `virtualMachine` and `noGpu`)
   come from public descriptions and have not been tested on one, so they are
   only reported as `unknown`. Its owner can hide them all.
+- Some protection SDKs unpack their own library in memory. `hooks` then reports `library:memory`
+  on every device, so test your release build before you lock because of it.
+- `mount:module` on Android and `mount:/usr/lib` on iOS have not been tested on a rooted or
+  jailbroken device. Tools that hide root from an app also remove such mounts for it.
 - On Android devices with pages of 16 KB, a library that was made for pages of 4 KB is copied into
   memory. `hooks` cannot compare the code of such a copy with its file.
 - On iOS, `hooks` knows the libraries inside the app only by their exact names, so that an honest

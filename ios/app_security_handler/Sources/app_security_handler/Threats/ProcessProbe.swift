@@ -28,15 +28,26 @@ struct ProcessProbe {
 
   /// Whether iOS mounted its own files so that they can be changed. It never does.
   var isSystemWritable: () -> Bool = {
+    volumes().contains { $0.folder == "/" && !$0.isReadOnly }
+  }
+
+  /// Whether something is mounted over the libraries of iOS. Some jailbreaks do that.
+  var isLibraryFolderCovered: () -> Bool = {
+    volumes().contains { $0.folder == "/usr/lib" }
+  }
+
+  private static func volumes() -> [(folder: String, isReadOnly: Bool)] {
     // Not `statfs`, because Apple wants a declared reason for it.
     let count = getfsstat(nil, 0, MNT_NOWAIT)
-    guard count > 0 else { return false }
+    guard count > 0 else { return [] }
     var volumes = Array<statfs>(repeating: statfs(), count: Int(count))
     let found = getfsstat(
       &volumes, Int32(volumes.count * MemoryLayout<statfs>.stride), MNT_NOWAIT)
-    return volumes.prefix(max(0, Int(found))).contains { volume in
-      withUnsafeBytes(of: volume.f_mntonname) { $0[0] == UInt8(ascii: "/") && $0[1] == 0 }
-        && volume.f_flags & UInt32(MNT_RDONLY) == 0
+    return volumes.prefix(max(0, Int(found))).map { volume in
+      let folder = withUnsafeBytes(of: volume.f_mntonname) {
+        String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
+      }
+      return (folder, volume.f_flags & UInt32(MNT_RDONLY) != 0)
     }
   }
 

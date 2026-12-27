@@ -209,13 +209,13 @@ final class ThreatDetectorTests: XCTestCase {
   private func probe(
     files: Set<String> = [], libraries: [String] = ["/usr/lib/libSystem.B.dylib"],
     writable: Bool = false, port: UInt16? = nil, hidden: Set<String> = [],
-    threads: [String] = ["com.apple.uikit.eventfetch-thread"]
+    threads: [String] = ["com.apple.uikit.eventfetch-thread"], covered: Bool = false
   ) -> ProcessProbe {
     ProcessProbe(
       exists: { files.contains($0) },
       existsInLibrary: { files.contains($0) && !hidden.contains($0) }, loadedLibraries: { libraries },
       hiddenLibraries: { [] }, threadNames: { threads }, isSystemWritable: { false },
-      modifiedCode: { [] }, changedFunctions: { [] }, canWriteOutsideSandbox: { writable },
+      isLibraryFolderCovered: { covered }, modifiedCode: { [] }, changedFunctions: { [] }, canWriteOutsideSandbox: { writable },
       isLocalPortOpen: { $0 == port })
   }
 
@@ -237,6 +237,7 @@ final class ThreatDetectorTests: XCTestCase {
         ])
       ).details, ["library:.jbroot"])
     XCTAssertEqual(check(probe(writable: true)).details, ["sandbox"])
+    XCTAssertEqual(check(probe(covered: true)).details, ["mount:/usr/lib"])
     XCTAssertEqual(JailbreakDetector(onSimulator: true).check().state, .unknown)
     // Every Mac has this file.
     XCTAssertEqual(
@@ -290,6 +291,21 @@ final class ThreatDetectorTests: XCTestCase {
       HookDetector(
         probe: probe(libraries: ["/var/jb/usr/lib/libsubstitute.2.dylib"]), appFolder: folder
       ).check().details, ["library:substitute"])
+    // Other names, but from the folders of a jailbreak.
+    XCTAssertEqual(
+      HookDetector(
+        probe: probe(libraries: [
+          "/usr/lib/libSystem.B.dylib", "/var/jb/usr/lib/a.dylib", "/private/var/jb/usr/lib/a.dylib",
+          "/var/jb/usr/lib/libellekit.dylib", "/private/preboot/1A/x/b.dylib",
+        ]), appFolder: folder
+      ).check().details, ["library:ellekit", "library:a.dylib", "library:b.dylib"])
+    XCTAssertEqual(
+      HookDetector(
+        probe: probe(libraries: [
+          "/private/preboot/Cryptexes/OS/usr/lib/libobjc.A.dylib",
+          "/Developer/usr/lib/libMainThreadChecker.dylib", "\(folder)/Frameworks/a.dylib",
+        ]), appFolder: folder
+      ).check().state, .inactive)
     XCTAssertEqual(HookDetector(probe: probe(port: 27042)).check().details, ["port:27042"])
     XCTAssertEqual(
       HookDetector(probe: probe(threads: ["gum-js-loop"])).check().details,
@@ -303,6 +319,7 @@ final class ThreatDetectorTests: XCTestCase {
     let probe = ProcessProbe()
     XCTAssertEqual(probe.hiddenLibraries(), [])
     XCTAssertFalse(probe.isSystemWritable())
+    XCTAssertFalse(probe.isLibraryFolderCovered())
     let done = expectation(description: "read the names")
     Thread.detachNewThread {
       pthread_setname_np("gum-js-loop")

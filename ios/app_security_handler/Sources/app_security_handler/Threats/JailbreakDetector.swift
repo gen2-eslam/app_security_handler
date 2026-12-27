@@ -41,6 +41,7 @@ final class JailbreakDetector: ThreatDetector {
     }
     if probe.canWriteOutsideSandbox() { findings.append("sandbox") }
     if probe.isSystemWritable() { findings.append("volume:writable") }
+    if probe.isLibraryFolderCovered() { findings.append("mount:/usr/lib") }
     let libraries = probe.loadedLibraries()
     findings += Self.libraryFolders.filter { folder in
       libraries.contains { $0.contains(folder.path) }

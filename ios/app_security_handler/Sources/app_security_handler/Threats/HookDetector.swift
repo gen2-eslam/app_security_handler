@@ -47,13 +47,26 @@ final class HookDetector: ThreatDetector {
     return Self.namesInApp.contains(name) ? name : ""
   }
 
-  func check() -> DetectionResult {
-    // "friday" is an honest word, and "frida" is a part of it.
-    let loaded = probe.loadedLibraries().map {
-      searchable($0).replacingOccurrences(of: "friday", with: "")
+  /// The names of the known tools, and the files that only a jailbreak could have loaded
+  /// from their folder, whatever their name is.
+  private func libraryFindings() -> [String] {
+    var known: Set<String> = []
+    var others: [String] = []
+    for path in probe.loadedLibraries() {
+      // "friday" is an honest word, and "frida" is a part of it.
+      let text = searchable(path).replacingOccurrences(of: "friday", with: "")
+      let names = Self.libraries.filter(text.contains)
+      known.formUnion(names)
+      if names.isEmpty, FunctionScanner.isFromJailbreak(path) {
+        let name = path.split(separator: "/").last.map(String.init) ?? path
+        if !others.contains(name) { others.append(name) }
+      }
     }
-    var findings = Self.libraries.filter { name in loaded.contains { $0.contains(name) } }
-      .map { "library:\($0)" }
+    return (Self.libraries.filter(known.contains) + others).map { "library:\($0)" }
+  }
+
+  func check() -> DetectionResult {
+    var findings = libraryFindings()
     let threads = probe.threadNames()
     findings += Self.threads.filter { name in threads.contains { $0.hasPrefix(name) } }
       .map { "thread:\($0)" }

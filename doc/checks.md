@@ -234,6 +234,7 @@ The device is rooted or jailbroken.
 | `library:/var/jb`, `library:.jbroot` | iOS | A library of a jailbreak is loaded |
 | `sandbox` | iOS | The app can write outside its sandbox |
 | `volume:writable` | iOS | The system volume is writable |
+| `mount:/usr/lib` | iOS | Something is mounted over the libraries of iOS |
 
 `unknown` with `simulator` in the iOS Simulator, and with `mac` for an iOS app on a Mac. On Android,
 `unknown` with `noMounts` if the app cannot read what is mounted, which every app normally can.
@@ -244,7 +245,8 @@ A hooking framework such as Frida or LSPosed is inside the app, or code was chan
 
 | `details` | Platform | Meaning |
 |---|---|---|
-| `library:<name>` | Both | A known hooking library is loaded |
+| `library:<name>` | Both | A known hooking library is loaded, or on iOS any library from a folder of a jailbreak |
+| `library:memory` | Android | A library was loaded from memory, and not from a file |
 | `thread:<name>` | Both | A thread that Frida starts |
 | `port:<number>` | Both | Frida's server answers on this device |
 | `code:<library>` | Both | Code in memory differs from its file |
