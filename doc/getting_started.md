@@ -26,7 +26,7 @@ dependencies:
   app_security_handler:
     git:
       url: https://github.com/gen2-eslam/app_security_handler.git
-      ref: 1.6.0
+      ref: 1.7.0
 ```
 
 ```bash
