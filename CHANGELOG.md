@@ -1,3 +1,7 @@
+## Unreleased
+
+* Android: `emulator` also finds Google Play Games on PC, and more names of old emulators.
+
 ## 1.4.0
 
 * `scanForMalware` can report apps by what they can do together, such as controlling the

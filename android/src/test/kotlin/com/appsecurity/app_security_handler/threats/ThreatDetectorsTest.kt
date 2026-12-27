@@ -211,6 +211,53 @@ internal class ThreatDetectorsTest {
     }
 
     @Test
+    fun `emulator is found by its older names`() {
+        val phone =
+            EmulatorDetector.BuildInfo(
+                "qcom", "maker/phone:16/x/1:user/release-keys", "phone", "Phone 1", "Maker",
+                "maker", "phone",
+            )
+
+        fun check(build: EmulatorDetector.BuildInfo) = EmulatorDetector(FakeProbe(), build).check()
+        assertEquals(clean, check(phone))
+        assertEquals(detected("product:sdk"), check(phone.copy(product = "sdk")))
+        assertEquals(clean, check(phone.copy(product = "sdkphone")))
+        assertEquals(
+            detected("device:generic_x86"),
+            check(phone.copy(brand = "generic", device = "generic_x86")),
+        )
+        // Some real devices have only one of the two.
+        assertEquals(clean, check(phone.copy(brand = "generic")))
+        assertEquals(clean, check(phone.copy(device = "generic")))
+        val system = mapOf("ro.product.brand" to "generic", "ro.product.device" to "generic")
+        assertEquals(
+            detected("device:generic"),
+            EmulatorDetector(FakeProbe(properties = system), phone).check(),
+        )
+    }
+
+    @Test
+    fun `Google Play Games on PC is an emulator, but a phone called kiwi is not`() {
+        val playGames =
+            EmulatorDetector.BuildInfo(
+                "kiwi", "google/kiwi_x/kiwi:14/x/1:user/release-keys", "kiwi_x", "HPE device",
+                "Google", "google", "kiwi",
+            )
+
+        fun check(build: EmulatorDetector.BuildInfo) = EmulatorDetector(FakeProbe(), build).check()
+        assertEquals(detected("playGames:kiwi_x"), check(playGames))
+        assertEquals(clean, check(playGames.copy(model = "KIW-L24")))
+        assertEquals(clean, check(playGames.copy(product = "kiwi")))
+        val system =
+            mapOf("ro.product.model" to "HPE device", "ro.product.name" to "kiwi_x")
+        assertEquals(
+            detected("playGames:kiwi_x"),
+            EmulatorDetector(FakeProbe(properties = system), playGames.copy(model = "Phone 1"))
+                .check(),
+        )
+    }
+
+    @Test
     fun `emulator is found when its names were changed in Java only`() {
         val fake =
             EmulatorDetector.BuildInfo(
