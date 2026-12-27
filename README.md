@@ -801,6 +801,8 @@ signals instead of blocking the user on it alone.
 - `multiInstance` finds apps that run others inside themselves, and Xiaomi-style
   clones. It does not report work profiles or other users.
 - `automation` reports that Appium is installed, not that it is in use now.
+- `emulator` also reports Google Play Games on PC, which honest users play on. If your
+  app supports it, leave `emulator` out of the threats that lock the app.
 - On iOS, the team ID is read from the app's own signature. If that cannot be read, it
   comes from the Keychain group, where some old apps have another prefix.
 - `root` is `unknown` for an iOS app on a Mac, which has files that only a jailbreak has

@@ -20,6 +20,8 @@ internal class EmulatorDetector(
         val product: String = Build.PRODUCT.orEmpty(),
         val model: String = Build.MODEL.orEmpty(),
         val manufacturer: String = Build.MANUFACTURER.orEmpty(),
+        val brand: String = Build.BRAND.orEmpty(),
+        val device: String = Build.DEVICE.orEmpty(),
     ) {
         fun findings(): List<String> =
             buildList {
@@ -30,11 +32,21 @@ internal class EmulatorDetector(
                 ) {
                     add("fingerprint")
                 }
-                if (PRODUCTS.any { product.startsWith(it) }) add("product:$product")
+                if (product == "sdk" || PRODUCTS.any { product.startsWith(it) }) {
+                    add("product:$product")
+                }
                 if (model.contains("Android SDK built for") || model == "Emulator") {
                     add("model:$model")
                 }
                 if (manufacturer.contains("Genymotion")) add("manufacturer")
+                // Some real devices have only one of the two.
+                if (brand.startsWith("generic") && device.startsWith("generic")) {
+                    add("device:$device")
+                }
+                // Google Play Games on PC. A real Honor phone is called kiwi too.
+                if (model == "HPE device" && product.startsWith("kiwi_")) {
+                    add("playGames:$product")
+                }
             }
     }
 
@@ -54,6 +66,8 @@ internal class EmulatorDetector(
             product = probe.property("ro.product.name"),
             model = probe.property("ro.product.model"),
             manufacturer = probe.property("ro.product.manufacturer"),
+            brand = probe.property("ro.product.brand"),
+            device = probe.property("ro.product.device"),
         )
 
     private companion object {
