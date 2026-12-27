@@ -1,4 +1,4 @@
-## Unreleased
+## 1.6.0
 
 * Android: `hooks` compares the answers of `File.exists` and `SystemProperties.get` with those
   of the system, and reports a difference as `answer:<class>.<name>`.

@@ -1,6 +1,6 @@
 name: app_security_handler
 description: "Runtime security for Flutter apps on Android and iOS: root, jailbreak, hook and tamper detection, screen protection and certificate pinning."
-version: 1.5.0
+version: 1.6.0
 repository: https://github.com/gen2-eslam/app_security_handler
 issue_tracker: https://github.com/gen2-eslam/app_security_handler/issues
 documentation: https://github.com/gen2-eslam/app_security_handler/blob/main/doc/README.md
