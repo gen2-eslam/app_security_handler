@@ -6,7 +6,7 @@ import com.appsecurity.app_security_handler.detectors.ThreatDetector
 
 /**
  * Finds an emulator by the names it gives its hardware, by its own files and apps,
- * and by its graphics driver.
+ * and by its graphics driver and sensors.
  *
  * A tool in the app can change the names in [Build], so the system properties that
  * they come from are checked too.
@@ -16,6 +16,7 @@ internal class EmulatorDetector(
     private val build: BuildInfo = BuildInfo(),
     private val systemApps: () -> List<String> = { emptyList() },
     private val renderer: () -> String = { "" },
+    private val sensors: () -> List<String> = { emptyList() },
 ) : ThreatDetector {
     data class BuildInfo(
         val hardware: String = Build.HARDWARE.orEmpty(),
@@ -61,19 +62,32 @@ internal class EmulatorDetector(
                 PROPERTIES.filter { probe.property(it) == "1" }.map { "property:$it" } +
                 FILES.filter(probe::exists).map { "file:$it" } +
                 systemApps().filter { app -> APPS.any(app::startsWith) }.map { "app:$it" } +
-                rendererFindings(),
+                rendererFindings() + sensorFindings(),
         )
 
     private fun rendererFindings(): List<String> {
-        val name =
-            try {
-                renderer()
-            } catch (_: RuntimeException) {
-                // The other signs still count if the driver fails.
-                ""
-            }
-        return RENDERERS.filter { it in name.lowercase() }.take(1).map { "renderer:$it" }
+        val name = orElse("", renderer).lowercase()
+        return RENDERERS.filter { it in name }.take(1).map { "renderer:$it" }
     }
+
+    /** The emulator of Android names its sensors like this, whatever the system calls itself. */
+    private fun sensorFindings(): List<String> =
+        if (orElse(emptyList(), sensors).any { it.startsWith("Goldfish ") }) {
+            listOf("sensor:goldfish")
+        } else {
+            emptyList()
+        }
+
+    /** The other signs still count if a driver fails. */
+    private fun <T> orElse(
+        default: T,
+        read: () -> T,
+    ): T =
+        try {
+            read()
+        } catch (_: RuntimeException) {
+            default
+        }
 
     private fun systemBuild() =
         BuildInfo(

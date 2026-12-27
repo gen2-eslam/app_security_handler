@@ -263,6 +263,27 @@ bool IsForeignCode(const Mapping& mapping) {
   return !mapping.HasFile();
 }
 
+// Whether a library runs from memory that has no real file. Frida loads itself like
+// that, and a changed version can use any name. Java's compiler also has such memory,
+// but no library in it.
+bool HasLibraryInMemory() {
+  std::vector<Mapping> mappings;
+  if (!ReadMappings(&mappings)) return false;
+  const File memory("/proc/self/mem");
+  const Mapping* first = nullptr;
+  for (const auto& mapping : mappings) {
+    if (mapping.path.rfind("/memfd:", 0) != 0) continue;
+    if (mapping.offset == 0) first = &mapping;
+    if (!mapping.is_executable || first == nullptr || first->path != mapping.path) continue;
+    char start[SELFMAG];
+    if (ReadMemory(first->start, start, sizeof(start), memory) &&
+        memcmp(start, ELFMAG, SELFMAG) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 struct Range {
   uint64_t start;
   uint64_t end;
@@ -561,6 +582,10 @@ JNIEXPORT jbyteArray JNICALL PROBE(nativeProperty)(JNIEnv* env, jobject,
 JNIEXPORT jbyteArray JNICALL PROBE(nativeModifiedCode)(JNIEnv* env, jobject) {
   std::vector<std::string> names;
   return FindModifiedCode(&names) ? ToLines(env, names) : nullptr;
+}
+
+JNIEXPORT jboolean JNICALL PROBE(nativeHasLibraryInMemory)(JNIEnv*, jobject) {
+  return HasLibraryInMemory();
 }
 
 JNIEXPORT jbyteArray JNICALL PROBE(nativeChangedTables)(JNIEnv* env, jobject) {

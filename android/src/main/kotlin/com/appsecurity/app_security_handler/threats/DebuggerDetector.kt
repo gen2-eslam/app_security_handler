@@ -11,21 +11,38 @@ import com.appsecurity.app_security_handler.detectors.ThreatDetector
 internal class DebuggerDetector(
     private val probe: DeviceProbe,
     private val isDebuggable: Boolean,
+    private val pause: () -> Unit = { Thread.sleep(PAUSE_MILLIS) },
     private val isJavaDebuggerAttached: () -> Boolean,
 ) : ThreatDetector {
     override val id = "debugger"
 
     override fun check(): DetectionResult {
-        val tracer =
-            probe.lines("/proc/self/status").orEmpty()
-                .firstOrNull { it.startsWith("TracerPid:") }
-                ?.substringAfter(':')?.trim()?.toIntOrNull()
+        val tracer = tracerOf("/proc/self/status")
         val findings =
             buildList {
                 if (isJavaDebuggerAttached()) add("java")
-                if (tracer != null && tracer != 0) add("native")
+                if (isTraced() && isStillTraced()) add("native")
                 if (isDebuggable) add("debuggable")
             }
         return if (findings.isEmpty() && tracer == null) unknown() else resultOf(findings)
+    }
+
+    /** A debugger is attached to single threads, and the file of the process has only the main one. */
+    private fun isTraced(): Boolean =
+        (listOf("/proc/self/status") + probe.threadIds().map { "/proc/self/task/$it/status" })
+            .any { (tracerOf(it) ?: 0) != 0 }
+
+    /** Android itself attaches for a moment, for example to report that an app hangs. */
+    private fun isStillTraced(): Boolean {
+        pause()
+        return isTraced()
+    }
+
+    private fun tracerOf(path: String): Int? =
+        probe.lines(path).orEmpty().firstOrNull { it.startsWith("TracerPid:") }
+            ?.substringAfter(':')?.trim()?.toIntOrNull()
+
+    private companion object {
+        const val PAUSE_MILLIS = 500L
     }
 }

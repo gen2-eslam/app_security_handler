@@ -6,6 +6,8 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.os.Build
@@ -91,6 +93,10 @@ internal class ThreatChecks(
                                 .map { it.packageName }
                         },
                         renderer = GraphicsProbe::renderer,
+                        sensors = {
+                            (context.getSystemService(Context.SENSOR_SERVICE) as SensorManager)
+                                .getSensorList(Sensor.TYPE_ALL).map { it.name }
+                        },
                     ),
                     AppIntegrityDetector(
                         name,

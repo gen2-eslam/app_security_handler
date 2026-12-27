@@ -23,6 +23,7 @@ internal class HookDetector(
             buildList {
                 val files = maps.orEmpty().map(::searchable)
                 LIBRARIES.filter { name -> files.any { name in it } }.forEach { add("library:$it") }
+                if (probe.hasLibraryInMemory()) add("library:memory")
                 val threads = probe.threadNames()
                 THREADS.filter { name -> threads.any { it.startsWith(name) } }.forEach {
                     add("thread:$it")

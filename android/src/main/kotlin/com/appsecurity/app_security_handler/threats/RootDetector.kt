@@ -40,6 +40,7 @@ internal class RootDetector(
                 if (mounts.orEmpty().any(::isRootMount)) add("mount")
                 if (mounts.orEmpty().any(::hidesCertificates)) add("mount:cacerts")
                 if (mountInfo.orEmpty().any(::isWritableSystem)) add("mount:writable")
+                if (mountInfo.orEmpty().any(::isModule)) add("mount:module")
                 // Only root can turn it off, and apps cannot read this while it is on.
                 if (probe.lines("/sys/fs/selinux/enforce")?.firstOrNull() == "0") {
                     add("selinux:off")
@@ -78,6 +79,15 @@ internal class RootDetector(
         return mount[4] in SYSTEM_FOLDERS &&
             ("rw" in mount[5].split(',') || "rw" in system.last().split(','))
     }
+
+    /**
+     * A file of a module, such as those of Magisk and KernelSU, mounted over the system.
+     *
+     * Only this list has the folder that a mount comes from, inside its own volume. For
+     * /data/adb/modules that starts without "/data".
+     */
+    private fun isModule(line: String): Boolean =
+        line.split(' ').getOrNull(3).orEmpty().startsWith("/adb/modules/")
 
     companion object {
         private val SU_FOLDERS =

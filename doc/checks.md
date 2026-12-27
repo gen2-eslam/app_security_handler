@@ -226,6 +226,7 @@ The device is rooted or jailbroken.
 | `mount` | Android | A root tool has mounted something over the system |
 | `mount:cacerts` | Android | Something is mounted over the certificates of Android |
 | `mount:writable` | Android | A folder of the system, such as `/` or `/vendor`, can be written to |
+| `mount:module` | Android | A file of a Magisk or KernelSU module is mounted over the system |
 | `build:test-keys` | Android | The system is signed with public test keys |
 | `property:<name>` | Android | A system property that a normal device does not have |
 | `selinux:off` | Android | SELinux does not enforce its rules |
@@ -261,7 +262,7 @@ lock because of it.
 
 | `details` | Platform | Meaning |
 |---|---|---|
-| `native` | Both | A native debugger is attached |
+| `native` | Both | A native debugger is attached, on Android to any thread |
 | `java` | Android | A Java debugger is attached |
 | `debuggable` | Android | The app allows a debugger, as every debug build does |
 | `changedCodeAllowed` | iOS | iOS accepts changed code in the app. A debugger or a jailbreak causes that |
@@ -276,6 +277,7 @@ An Android emulator, the iOS Simulator or a virtual iPhone, such as those of Cor
 | `file:<path>` | Both | A file that only an emulator or a virtual iPhone has |
 | `app:<package>` | Android | A system app of an emulator, such as BlueStacks |
 | `renderer:<name>` | Android | A graphics driver that draws on a computer |
+| `sensor:goldfish` | Android | The sensors of Android's own emulator |
 | `playGames:<name>` | Android | Google Play Games on PC, which honest users play on, see [limits](limits.md) |
 | `simulator` | iOS | The iOS Simulator |
 | `board:<name>` | iOS | The main board of a virtual iPhone |

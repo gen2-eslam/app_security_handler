@@ -31,12 +31,18 @@ private class FakeProbe(
     private val modifiedCode: List<String>? = emptyList(),
     private val changedFunctions: List<String> = emptyList(),
     private val differentAnswers: List<String> = emptyList(),
+    private val libraryInMemory: Boolean = false,
+    private val threadIds: List<String> = emptyList(),
 ) : DeviceProbe() {
     override fun exists(path: String) = path in files
 
     override fun lines(path: String) = contents[path]
 
     override fun threadNames() = threads
+
+    override fun threadIds() = threadIds
+
+    override fun hasLibraryInMemory() = libraryInMemory
 
     override fun property(name: String) = properties[name].orEmpty()
 
@@ -135,6 +141,28 @@ internal class ThreatDetectorsTest {
     }
 
     @Test
+    fun `root is found by the files of a module`() {
+        fun check(line: String) =
+            root(
+                FakeProbe(contents = FakeProbe.CLEAN + ("/proc/self/mountinfo" to listOf(line))),
+            )
+        assertEquals(
+            detected("mount:module"),
+            check(
+                "90 21 253:9 /adb/modules/hosts/system/etc/hosts /system/etc/hosts ro,relatime " +
+                    "- f2fs /dev/block/dm-9 rw,seclabel",
+            ),
+        )
+        for (line in listOf(
+            "91 21 253:9 /media/0/adb/modules/a /mnt/a rw - f2fs /dev/block/dm-9 rw",
+            "92 21 253:9 /adb/modules.txt /mnt/a rw - f2fs /dev/block/dm-9 rw",
+            "93 21 253:9 / /data rw - f2fs /dev/block/dm-9 rw", "94",
+        )) {
+            assertEquals(clean, check(line), line)
+        }
+    }
+
+    @Test
     fun `root is found by each trace`() {
         assertEquals(clean, root())
         assertEquals(detected("file:/sbin/su"), root(FakeProbe(files = setOf("/sbin/su"))))
@@ -220,6 +248,10 @@ internal class ThreatDetectorsTest {
             detected("answer:File.exists"),
             HookDetector(FakeProbe(differentAnswers = listOf("answer:File.exists"))).check(),
         )
+        assertEquals(
+            detected("library:memory"),
+            HookDetector(FakeProbe(libraryInMemory = true)).check(),
+        )
         assertEquals(UNKNOWN, HookDetector(FakeProbe(modifiedCode = null)).check().state)
     }
 
@@ -283,12 +315,55 @@ internal class ThreatDetectorsTest {
                     },
             ),
             debuggable,
+            pause = {},
         ) { java }.check()
         assertEquals(clean, check())
         assertEquals(detected("java"), check(java = true))
         assertEquals(detected("native"), check(tracer = "4321"))
         assertEquals(detected("debuggable"), check(debuggable = true))
         assertEquals(UNKNOWN, check(tracer = null).state)
+    }
+
+    @Test
+    fun `debugger is found on any thread, but not if it is gone at once`() {
+        val clean = FakeProbe.CLEAN + ("/proc/self/task/11/status" to listOf("TracerPid:\t0"))
+        val traced = clean + ("/proc/self/task/12/status" to listOf("TracerPid:\t4321"))
+
+        // Thread 13 has just ended.
+        fun probe(contents: Map<String, List<String>>) =
+            FakeProbe(contents = contents, threadIds = listOf("11", "12", "13"))
+
+        fun check(vararg states: Map<String, List<String>>): DetectionResult {
+            var now = 0
+            val changing =
+                object : DeviceProbe() {
+                    override fun lines(path: String) = probe(states[now]).lines(path)
+
+                    override fun threadIds() = probe(states[now]).threadIds()
+                }
+            return DebuggerDetector(changing, false, pause = { now++ }) { false }.check()
+        }
+        assertEquals(this.clean, check(clean))
+        assertEquals(detected("native"), check(traced, traced))
+        assertEquals(this.clean, check(traced, clean))
+    }
+
+    @Test
+    fun `emulator is found by its sensors`() {
+        val phone =
+            EmulatorDetector.BuildInfo(
+                "qcom", "maker/phone:16/x/1:user/release-keys", "phone", "Phone 1", "Maker",
+                "maker", "phone",
+            )
+
+        fun check(sensors: () -> List<String>) =
+            EmulatorDetector(FakeProbe(), phone, sensors = sensors).check()
+        assertEquals(
+            detected("sensor:goldfish"),
+            check { listOf("Goldfish 3-axis Accelerometer", "Goldfish 3-axis Gyroscope") },
+        )
+        assertEquals(clean, check { listOf("LSM6DSO Accelerometer", "Game Rotation Vector Sensor") })
+        assertEquals(clean, check { throw IllegalStateException() })
     }
 
     @Test

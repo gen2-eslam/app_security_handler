@@ -21,16 +21,16 @@ internal class NativeProbe private constructor() : DeviceProbe() {
         size: Int,
     ): ByteArray? = nativeReadAt(path, offset, size)
 
-    override fun threadNames(): List<String> =
-        nativeFolder("/proc/self/task")?.toLines().orEmpty().mapNotNull {
-            lines("/proc/self/task/$it/comm")?.firstOrNull()
-        }
+    override fun threadIds(): List<String> =
+        nativeFolder("/proc/self/task")?.toLines().orEmpty()
 
     override fun openFiles(): List<String> = nativeFolder("/proc/self/fd")?.toLines().orEmpty()
 
     override fun property(name: String): String = nativeProperty(name)?.decodeToString().orEmpty()
 
     override fun modifiedCode(): List<String>? = nativeModifiedCode()?.toLines()
+
+    override fun hasLibraryInMemory(): Boolean = nativeHasLibraryInMemory()
 
     override fun changedFunctions(): List<String> {
         val methods = watchedMethods()
@@ -76,6 +76,8 @@ internal class NativeProbe private constructor() : DeviceProbe() {
     private external fun nativeProperty(name: String): ByteArray?
 
     private external fun nativeModifiedCode(): ByteArray?
+
+    private external fun nativeHasLibraryInMemory(): Boolean
 
     private external fun nativeChangedTables(): ByteArray?
 

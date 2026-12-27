@@ -36,10 +36,10 @@ internal open class DeviceProbe {
             null
         }
 
+    open fun threadIds(): List<String> = File("/proc/self/task").list().orEmpty().toList()
+
     open fun threadNames(): List<String> =
-        File("/proc/self/task").list().orEmpty().mapNotNull {
-            lines("/proc/self/task/$it/comm")?.firstOrNull()
-        }
+        threadIds().mapNotNull { lines("/proc/self/task/$it/comm")?.firstOrNull() }
 
     /** What the open files of this process point to. */
     open fun openFiles(): List<String> = emptyList()
@@ -49,6 +49,9 @@ internal open class DeviceProbe {
      * cannot be checked.
      */
     open fun modifiedCode(): List<String>? = null
+
+    /** Whether a library was loaded from memory, and not from a file. */
+    open fun hasLibraryInMemory(): Boolean = false
 
     /** Functions that now lead to code that is in no library, or in one of a root tool. */
     open fun changedFunctions(): List<String> = emptyList()
