@@ -149,8 +149,9 @@ class Api {
   /// Every request of your app has to use this client.
   final HttpClient _client = AppSecurityHandler.pinnedHttpClient(
     pins: {
-      // TODO: these two match no server, so every request is refused. The README
-      // shows how to make the pin of your key and of a backup key.
+      // TODO: these two match no server, so every request is refused.
+      // doc/certificate_pinning.md shows how to make the pin of your key and of a
+      // backup key.
       _host: {
         'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
         'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=',

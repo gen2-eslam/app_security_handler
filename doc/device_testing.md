@@ -51,7 +51,7 @@ cd example && flutter build apk --release --obfuscate --split-debug-info=build/s
 keytool -exportcert -alias androiddebugkey -keystore ~/.android/debug.keystore -storepass android | openssl dgst -sha256 -binary | base64
 ```
 
-لنسخة Google Play، استخدم الـ hash بتاع Play App Signing من Play Console، زي ما في الـ README.
+لنسخة Google Play، استخدم الـ hash بتاع Play App Signing من Play Console، زي ما في [getting_started.md](getting_started.md#where-to-find-the-values).
 
 على iOS، الـ bundle ID والـ Team ID مكتوبين في `example/lib/main.dart` زي مشروع Xcode. لو غيّرت
 الـ team، ضيف `--dart-define=IOS_TEAM_ID=<team>`. ولو غيّرت الـ bundle ID أو اسم الـ package، غيّره
@@ -148,7 +148,7 @@ adb install -r example/build/app/outputs/flutter-apk/app-release.apk
 2. ارفعه على Internal testing في Play Console، ونزّله من Google Play على موبايل سليم.
 3. المتوقع: `unofficialStore: notDetected`. ولو بنيت بالـ hash بتاع **Play App
    Signing** (مش مفتاح الرفع)، `appIntegrity: notDetected`.
-4. لو ظهر `certificate:` أو `apk:` في `appIntegrity`، غالبًا الـ hash غلط. راجع الـ README.
+4. لو ظهر `certificate:` أو `apk:` في `appIntegrity`، غالبًا الـ hash غلط. راجع [getting_started.md](getting_started.md#where-to-find-the-values).
 
 ## 6. تغييرات يعملها أي مستخدم
 

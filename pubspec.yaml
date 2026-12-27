@@ -1,7 +1,19 @@
 name: app_security_handler
-description: "Runtime security checks for Flutter apps, starting with VPN detection on Android and iOS."
+description: "Runtime security for Flutter apps on Android and iOS: root, jailbreak, hook and tamper detection, screen protection and certificate pinning."
 version: 1.4.0
-homepage:
+repository: https://github.com/gen2-eslam/app_security_handler
+issue_tracker: https://github.com/gen2-eslam/app_security_handler/issues
+documentation: https://github.com/gen2-eslam/app_security_handler/blob/main/doc/README.md
+topics:
+  - security
+  - root-detection
+  - jailbreak-detection
+  - certificate-pinning
+  - screenshot
+
+# Made for the tests, and used nowhere else.
+false_secrets:
+  - /test/fixtures/*_key.pem
 
 environment:
   sdk: ^3.13.5
