@@ -178,7 +178,7 @@ turn it off when the user leaves the screen.
 
 `setObscuredTouchBlocking` ignores a touch that passes through a window of another app. A
 screen filter app can then make your app stop answering, so use it only on sensitive
-screens.
+screens. It does not hide the app from accessibility services.
 
 ## Copy a secret
 

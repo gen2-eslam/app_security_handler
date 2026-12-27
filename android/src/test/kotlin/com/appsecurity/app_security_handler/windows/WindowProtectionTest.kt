@@ -4,14 +4,39 @@ import android.app.Activity
 import android.view.View
 import android.view.Window
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyBoolean
+import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.Mockito.doThrow
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+
+/** Follows the rules of Android 14 for a window. */
+internal fun followAndroid14(view: View) {
+    var explicit = View.ACCESSIBILITY_DATA_SENSITIVE_AUTO
+    var filters = false
+    `when`(view.setAccessibilityDataSensitive(anyInt())).thenAnswer {
+        explicit = it.getArgument(0)
+        null
+    }
+    `when`(view.setFilterTouchesWhenObscured(anyBoolean())).thenAnswer {
+        filters = it.getArgument(0)
+        null
+    }
+    `when`(view.filterTouchesWhenObscured).thenAnswer { filters }
+    `when`(view.isAccessibilityDataSensitive).thenAnswer {
+        when (explicit) {
+            View.ACCESSIBILITY_DATA_SENSITIVE_YES -> true
+            View.ACCESSIBILITY_DATA_SENSITIVE_NO -> false
+            else -> filters
+        }
+    }
+}
 
 internal class WindowProtectionTest {
     private val view = mock(View::class.java)
@@ -62,11 +87,29 @@ internal class WindowProtectionTest {
 
     @Test
     fun `touches through other windows are ignored`() {
-        val blocker = ObscuredTouchBlocker().apply { setActivity(activity) }
+        val blocker = ObscuredTouchBlocker(sdkInt = 33).apply { setActivity(activity) }
         assertTrue(blocker.setEnabled(true))
         verify(view).filterTouchesWhenObscured = true
         assertFalse(blocker.setEnabled(false))
         verify(view).filterTouchesWhenObscured = false
+        verify(view, never()).setAccessibilityDataSensitive(anyInt())
+    }
+
+    @Test
+    fun `only the block of screen control hides the content since Android 14`() {
+        followAndroid14(view)
+        val touches = ObscuredTouchBlocker(sdkInt = 34).apply { setActivity(activity) }
+        val control = ScreenControlBlocker(sdkInt = 34).apply { setActivity(activity) }
+        val steps =
+            listOf<Pair<WindowProtection, Boolean>>(
+                touches to true, control to true, touches to false, touches to true,
+                control to false, touches to false, control to true, control to false,
+            )
+        for ((protection, value) in steps) {
+            protection.setEnabled(value)
+            assertEquals(control.isActive, view.isAccessibilityDataSensitive)
+            assertEquals(touches.isActive, view.filterTouchesWhenObscured)
+        }
     }
 
     @Test

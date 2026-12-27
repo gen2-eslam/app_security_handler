@@ -105,16 +105,39 @@ private fun markSensitive(
     view: View,
     enabled: Boolean,
 ) = view.setAccessibilityDataSensitive(
-    if (enabled) View.ACCESSIBILITY_DATA_SENSITIVE_YES else View.ACCESSIBILITY_DATA_SENSITIVE_AUTO,
+    when {
+        enabled -> View.ACCESSIBILITY_DATA_SENSITIVE_YES
+        view.filterTouchesWhenObscured -> View.ACCESSIBILITY_DATA_SENSITIVE_NO
+        else -> View.ACCESSIBILITY_DATA_SENSITIVE_AUTO
+    },
 )
 
+/**
+ * Since Android 14, a view that ignores such touches is also hidden from accessibility
+ * services, unless it says otherwise. Only [hideFromServices] should do that.
+ */
+internal fun ignoreObscuredTouches(
+    view: View,
+    enabled: Boolean,
+    sdkInt: Int,
+) {
+    val isHidden = sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && isSensitive(view)
+    view.filterTouchesWhenObscured = enabled
+    if (sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !isHidden) markSensitive(view, false)
+}
+
+@TargetApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+private fun isSensitive(view: View) = view.isAccessibilityDataSensitive
+
 /** Ignores touches that went through a window of another app. */
-internal class ObscuredTouchBlocker : WindowProtection() {
+internal class ObscuredTouchBlocker(
+    private val sdkInt: Int = Build.VERSION.SDK_INT,
+) : WindowProtection() {
     override fun apply(
         activity: Activity,
         enabled: Boolean,
     ): Boolean {
-        activity.window.decorView.filterTouchesWhenObscured = enabled
+        ignoreObscuredTouches(activity.window.decorView, enabled, sdkInt)
         return true
     }
 }

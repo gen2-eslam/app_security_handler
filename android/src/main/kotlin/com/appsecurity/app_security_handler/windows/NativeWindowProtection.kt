@@ -100,7 +100,7 @@ internal class NativeWindowProtection(
             hideFromServices(view, added.screenControl, sdkInt)
         }
         if (added.obscuredTouches != before.obscuredTouches) {
-            view.filterTouchesWhenObscured = added.obscuredTouches
+            ignoreObscuredTouches(view, added.obscuredTouches, sdkInt)
         }
         changed[view] = added
     }

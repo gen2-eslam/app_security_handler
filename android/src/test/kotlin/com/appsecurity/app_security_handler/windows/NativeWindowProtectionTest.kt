@@ -44,7 +44,7 @@ internal class NativeWindowProtectionTest {
 
     @Test
     fun `a dialog follows the blocks of the activity`() {
-        val dialog = view(flags = 1)
+        val dialog = view(flags = 1).also(::followAndroid14)
         val protection = NativeWindowProtection({ blocks }, 34) { listOf(main, dialog) }
         assertFalse(protection.setEnabled(true))
         blocks = WindowBlocks(screenshots = true, screenControl = true, obscuredTouches = true)
@@ -61,6 +61,20 @@ internal class NativeWindowProtectionTest {
         assertEquals(1, flags(dialog))
         verify(dialog).setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_AUTO)
         verify(dialog).filterTouchesWhenObscured = false
+    }
+
+    @Test
+    fun `a dialog that only ignores touches stays readable since Android 14`() {
+        val dialog = view().also(::followAndroid14)
+        val protection = NativeWindowProtection({ blocks }, 34) { listOf(main, dialog) }
+        blocks = WindowBlocks(obscuredTouches = true)
+        protection.setActivity(activity)
+        protection.setEnabled(true)
+        assertTrue(dialog.filterTouchesWhenObscured)
+        assertFalse(dialog.isAccessibilityDataSensitive)
+        blocks = WindowBlocks(screenControl = true, obscuredTouches = true)
+        protection.update()
+        assertTrue(dialog.isAccessibilityDataSensitive)
     }
 
     @Test
