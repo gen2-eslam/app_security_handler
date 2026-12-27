@@ -58,6 +58,8 @@ private class FakeProbe(
                 "/proc/self/maps" to listOf("7f0-7f1 r-xp 0 fe:00 1 /system/lib64/libc.so"),
                 "/proc/self/status" to listOf("Name:\tapp", "TracerPid:\t0"),
                 "/proc/self/mounts" to listOf("/dev/block/dm-0 / ext4 ro 0 0"),
+                "/proc/self/mountinfo" to
+                    listOf("21 1 253:0 / / ro - ext4 /dev/block/dm-0 ro,seclabel"),
             )
     }
 }
@@ -105,7 +107,11 @@ internal class ThreatDetectorsTest {
     @Test
     fun `root is found when a system folder is writable`() {
         fun check(vararg lines: String) =
-            root(FakeProbe(contents = mapOf("/proc/self/mountinfo" to lines.toList())))
+            root(
+                FakeProbe(
+                    contents = FakeProbe.CLEAN + ("/proc/self/mountinfo" to lines.toList()),
+                ),
+            )
         for (line in listOf(
             "21 1 253:0 / / rw,relatime master:1 - ext4 /dev/block/dm-0 rw,seclabel",
             "22 21 253:4 / /vendor rw,relatime - ext4 /dev/block/dm-4 ro,seclabel",
@@ -150,6 +156,23 @@ internal class ThreatDetectorsTest {
     }
 
     @Test
+    fun `root is unknown when the mounts cannot be read`() {
+        for (file in listOf("/proc/self/mounts", "/proc/self/mountinfo")) {
+            for (contents in listOf(FakeProbe.CLEAN - file, FakeProbe.CLEAN + (file to listOf()))) {
+                assertEquals(
+                    DetectionResult(UNKNOWN, listOf("noMounts")),
+                    root(FakeProbe(contents = contents)),
+                )
+                // Another sign is still enough.
+                assertEquals(
+                    detected("file:/sbin/su"),
+                    root(FakeProbe(files = setOf("/sbin/su"), contents = contents)),
+                )
+            }
+        }
+    }
+
+    @Test
     fun `root is found when the build tags were changed in Java only`() {
         fun check(tags: String) =
             root(FakeProbe(properties = mapOf("ro.build.tags" to tags)), tags = "release-keys")
@@ -170,7 +193,11 @@ internal class ThreatDetectorsTest {
     @Test
     fun `root is found when SELinux is off`() {
         fun check(value: String) =
-            root(FakeProbe(contents = mapOf("/sys/fs/selinux/enforce" to listOf(value))))
+            root(
+                FakeProbe(
+                    contents = FakeProbe.CLEAN + ("/sys/fs/selinux/enforce" to listOf(value)),
+                ),
+            )
         assertEquals(detected("selinux:off"), check("0"))
         assertEquals(clean, check("1"))
     }
@@ -199,7 +226,7 @@ internal class ThreatDetectorsTest {
     @Test
     fun `root is found by certificates mounted over those of Android`() {
         fun check(line: String) =
-            root(FakeProbe(contents = mapOf("/proc/self/mounts" to listOf(line))))
+            root(FakeProbe(contents = FakeProbe.CLEAN + ("/proc/self/mounts" to listOf(line))))
         val options = "tmpfs rw,seclabel,relatime 0 0"
         assertEquals(
             detected("mount:cacerts"),

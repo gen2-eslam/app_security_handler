@@ -17,8 +17,10 @@ internal class RootDetector(
 ) : ThreatDetector {
     override val id = "root"
 
-    override fun check(): DetectionResult =
-        resultOf(
+    override fun check(): DetectionResult {
+        val mounts = probe.lines("/proc/self/mounts")
+        val mountInfo = probe.lines("/proc/self/mountinfo")
+        val findings =
             buildList {
                 (PATHS + toolsIn(searchFolders())).distinct().filter(probe::exists).forEach {
                     add("file:$it")
@@ -35,18 +37,18 @@ internal class RootDetector(
                 // Android 14 hides the two above from apps, but not this one. With 0,
                 // any computer can use adb without the user's permission.
                 if (probe.property("ro.adb.secure") == "0") add("property:ro.adb.secure")
-                val mounts = probe.lines("/proc/self/mounts").orEmpty()
-                if (mounts.any(::isRootMount)) add("mount")
-                if (mounts.any(::hidesCertificates)) add("mount:cacerts")
-                if (probe.lines("/proc/self/mountinfo").orEmpty().any(::isWritableSystem)) {
-                    add("mount:writable")
-                }
+                if (mounts.orEmpty().any(::isRootMount)) add("mount")
+                if (mounts.orEmpty().any(::hidesCertificates)) add("mount:cacerts")
+                if (mountInfo.orEmpty().any(::isWritableSystem)) add("mount:writable")
                 // Only root can turn it off, and apps cannot read this while it is on.
                 if (probe.lines("/sys/fs/selinux/enforce")?.firstOrNull() == "0") {
                     add("selinux:off")
                 }
-            },
-        )
+            }
+        // Every app can read its own mounts, so without them something is wrong.
+        val isIncomplete = mounts.isNullOrEmpty() || mountInfo.isNullOrEmpty()
+        return if (findings.isEmpty() && isIncomplete) unknown("noMounts") else resultOf(findings)
+    }
 
     /** Where Android looks for commands. A maker or a root tool can add folders. */
     private fun searchFolders(): List<String> =

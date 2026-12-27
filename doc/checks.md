@@ -234,7 +234,8 @@ The device is rooted or jailbroken.
 | `sandbox` | iOS | The app can write outside its sandbox |
 | `volume:writable` | iOS | The system volume is writable |
 
-`unknown` with `simulator` in the iOS Simulator, and with `mac` for an iOS app on a Mac.
+`unknown` with `simulator` in the iOS Simulator, and with `mac` for an iOS app on a Mac. On Android,
+`unknown` with `noMounts` if the app cannot read what is mounted, which every app normally can.
 
 ### `hooks`
 
