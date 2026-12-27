@@ -25,7 +25,7 @@ Reports from real devices are what the project needs most.
 | Jailbroken iPhones and TrollStore | These checks have not been tested on a real device |
 | Android with a hidden Magisk, KernelSU or APatch | They may pass `root` |
 
-[doc/device_testing.md](doc/device_testing.md) has the full plan, in Arabic. Only test on devices
+[doc/device_testing.md](doc/device_testing.md) has the full plan. Only test on devices
 that are yours.
 
 ## Get around a check

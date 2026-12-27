@@ -14,6 +14,6 @@
 | [Limits](limits.md) | Know what the package cannot do |
 | [What your app has to do](app_security_guide.md) | Cover the rest of the OWASP Mobile Top 10 |
 | [How it works](how_it_works.md) | See the method behind each check, and add one |
-| [Test plan for real devices](device_testing.md) (in Arabic) | Test the checks on honest and rooted devices |
+| [Test plan for real devices](device_testing.md) | Test the checks on honest and rooted devices |
 
 For a whole app, see [secure_app.dart](../example/lib/secure_app.dart).

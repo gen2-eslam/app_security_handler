@@ -1,229 +1,248 @@
-# خطة التجربة على أجهزة حقيقية وTestFlight
+# Test plan for real devices and TestFlight
 
-الهدف نجاوب على سؤالين قبل ما أي تطبيق يمنع مستخدم بسبب النتايج:
+The goal is to answer two questions before any app blocks a user because of the results:
 
-1. هل فيه إنذار غلط على جهاز سليم؟ **ده الأهم.**
-2. هل الفحوصات بتكشف فعلًا على جهاز مخترق؟
+1. Is there a false alarm on an honest device? **This one matters most.**
+2. Do the checks really find something on a compromised device?
 
-الترتيب: التجهيز، ثم الأجهزة السليمة، ثم TestFlight وGoogle Play، ثم الأجهزة المخترقة.
-لو ظهر إنذار غلط في أي مرحلة، سجّله وما تكمّلش للنشر قبل ما يتحل.
+The order: preparation, then honest devices, then TestFlight and Google Play, then compromised
+devices. If a false alarm shows up at any stage, write it down, and do not go on to publishing
+before it is solved.
 
-## 1. الأجهزة
+## 1. Devices
 
-| الجهاز | ليه | ضروري؟ |
+| Device | Why | Required? |
 |---|---|---|
-| آيفون سليم، iOS 18 أو أحدث | الـ `code:` ما اتجربش على آيفون خالص | أيوه |
-| آيفون تاني بإصدار iOS مختلف، والأفضل واحد منهم على آخر إصدار | كود النظام بيختلف بين الإصدارات | أيوه |
-| Pixel سليم | أندرويد من غير تعديلات الشركات | أيوه |
-| Samsung وXiaomi سليمين | تعديلات الشركات أكتر سبب للإنذار الغلط | أيوه |
-| أندرويد 11 أو 12 | أقدم إصدارات مدعومة | يفضل |
-| Mac بمعالج Apple | تصليح `root` على Mac اتجرب بـ tests بس | لو تطبيقك متاح على Mac |
-| أندرويد عليه root (Magisk أو KernelSU) | تجربة الكشف | يفضل |
-| آيفون عليه jailbreak أو TrollStore | تجربة الكشف | لو متاح |
+| An honest iPhone, iOS 18 or later | `code:` has never been tested on an iPhone | Yes |
+| A second iPhone with another iOS version, one of the two preferably on the latest | The code of the system differs between versions | Yes |
+| An honest Pixel | Android without changes by the maker | Yes |
+| An honest Samsung and an honest Xiaomi | Changes by the maker are the most common reason for a false alarm | Yes |
+| Android 11 or 12 | The oldest supported versions | Preferred |
+| A Mac with an Apple chip | The fix for `root` on a Mac has only been tested with unit tests | If your app is available on the Mac |
+| Android with root (Magisk or KernelSU) | To test the detection | Preferred |
+| An iPhone with a jailbreak or TrollStore | To test the detection | If you have one |
 
-ما تعملش root أو jailbreak لموبايلك الأساسي. فتح الـ bootloader بيمسح كل بيانات الجهاز، وممكن
-يوقف تطبيقات البنوك.
+Do not root or jailbreak your main phone. Unlocking the bootloader erases everything on the
+device, and can stop banking apps from working.
 
-## 2. التجهيز
+## 2. Preparation
 
-استخدم تطبيقك نفسه لو ينفع، لأن الـ SDKs اللي فيه ممكن هي اللي تعمل إنذار غلط. لو هتستخدم
-تطبيق المثال (`example`)، فيه حاجات ناقصة هتأثر على النتايج:
+Use your own app if you can, because the SDKs in it may be what causes a false alarm. If you use
+the example app (`example`), some things are missing that change the results:
 
-| الناقص في المثال | اللي هيظهر من غيره | المطلوب |
+| Missing in the example | What you see without it | What to do |
 |---|---|---|
-| الـ hash بتاع شهادة أندرويد | `appIntegrity: unknown` بتفصيلة `notConfigured` | ابعته وقت البناء، زي ما تحت |
-| صلاحية الموقع | `locationSpoofing: unknown` بتفصيلة `noPermission` | جرّب الفحص ده من تطبيقك |
-| توقيع release على أندرويد | Google Play هترفض الملف | ضيف مفتاح الرفع بتاعك |
+| The hash of the Android certificate | `appIntegrity: unknown` with `notConfigured` | Pass it when you build, as below |
+| The location permission | `locationSpoofing: unknown` with `noPermission` | Test this check in your own app |
+| A release signature on Android | Google Play refuses the file | Add your own upload key |
 
-المثال بيشغّل كل الفحوصات، حتى اللي مش في `standard`، وبيعيد الفحوصات المتغيرة كل 10 ثواني.
+The example runs every check, also those that are not in `standard`, and repeats the ones that can
+change every 10 seconds.
 
-كل البناء release ومتشفّر الأسماء. نسخة debug هتظهر `debugger` و`obfuscationIssues` دايمًا.
+Always build in release mode with obfuscated names. A debug build always shows `debugger` and
+`obfuscationIssues`.
 
 ```bash
 cd example && flutter build apk --release --obfuscate --split-debug-info=build/symbols --build-name=1.0.0 --build-number=1
 ```
 
-عشان `appIntegrity` يشتغل على أندرويد، ضيف على أمر البناء
-`--dart-define=ANDROID_CERT_HASHES=<hash>`. لأكتر من hash، افصل بينهم بفاصلة من غير مسافات.
-الـ hash بتاع مفتاح الـ debug على جهازك، وهو اللي بيوقّع المثال دلوقتي:
+For `appIntegrity` to work on Android, add `--dart-define=ANDROID_CERT_HASHES=<hash>` to the build
+command. For more than one hash, put a comma between them, without spaces. This is the hash of the
+debug key on your computer, which signs the example for now:
 
 ```bash
 keytool -exportcert -alias androiddebugkey -keystore ~/.android/debug.keystore -storepass android | openssl dgst -sha256 -binary | base64
 ```
 
-لنسخة Google Play، استخدم الـ hash بتاع Play App Signing من Play Console، زي ما في [getting_started.md](getting_started.md#where-to-find-the-values).
+For the Google Play version, use the hash of Play App Signing from the Play Console, as in
+[getting_started.md](getting_started.md#where-to-find-the-values).
 
-على iOS، الـ bundle ID والـ Team ID مكتوبين في `example/lib/main.dart` زي مشروع Xcode. لو غيّرت
-الـ team، ضيف `--dart-define=IOS_TEAM_ID=<team>`. ولو غيّرت الـ bundle ID أو اسم الـ package، غيّره
-هناك كمان، وإلا هيظهر `appIntegrity: detected`.
+On iOS, the bundle ID and the team ID are in `example/lib/main.dart`, the same as in the Xcode
+project. If you change the team, add `--dart-define=IOS_TEAM_ID=<team>`. If you change the bundle ID
+or the package name, change it there too, or you will see `appIntegrity: detected`.
 
-ثبّته على الموبايل المتوصّل:
+Install it on the connected phone:
 
 ```bash
 adb install -r example/build/app/outputs/flutter-apk/app-release.apk
 ```
 
-بعد التثبيت، افصل الكابل وافتح التطبيق من الأيقونة.
+After the installation, unplug the cable and open the app from its icon.
 
-## 3. الأجهزة السليمة
+## 3. Honest devices
 
-على كل جهاز:
+On each device:
 
-1. افتح التطبيق واستنى 30 ثانية، وصوّر الشاشة.
-2. اقفل التطبيق خالص وافتحه، **5 مرات**. مشاكل الذاكرة ممكن تظهر مرة وتختفي مرة.
-3. ابعته للخلفية دقيقة وارجع، واضغط `Check now`.
-4. سيبه مفتوح 10 دقايق واستخدمه، وراقب لو أي نتيجة اتغيرت.
-5. أعد تشغيل الموبايل وكرر الخطوة 1.
-6. كرر الخطوة 1 بعد أي تحديث للنظام أو لـ Google Play services.
+1. Open the app, wait 30 seconds and take a picture of the screen.
+2. Close the app completely and open it again, **5 times**. Memory problems can show up once and
+   then disappear.
+3. Send it to the background for a minute, return, and press `Check now`.
+4. Leave it open for 10 minutes and use it, and watch whether any result changes.
+5. Restart the phone and repeat step 1.
+6. Repeat step 1 after every update of the system or of Google Play services.
 
-### النتيجة المتوقعة
+### Expected results
 
-| الفحص | أندرويد (`adb install`) | iOS (TestFlight) |
+| Check | Android (`adb install`) | iOS (TestFlight) |
 |---|---|---|
 | `root` | `notDetected` | `notDetected` |
 | `hooks` | `notDetected` | `notDetected` |
 | `debugger` | `notDetected` | `notDetected` |
 | `emulator` | `notDetected` | `notDetected` |
 | `secureHardwareMissing` | `notDetected` | `notDetected` |
-| `bootloader` | `notDetected`، ومحتاج نت | `unknown` |
-| `appIntegrity` | `notDetected` لو بعت الـ hash | `notDetected` |
-| `unofficialStore` | `detected`، طبيعي لأنه مش من المتجر | `notDetected` |
-| `adb` | `detected` لو USB debugging مفتوح | `unknown` |
+| `bootloader` | `notDetected`, and it needs a network | `unknown` |
+| `appIntegrity` | `notDetected` if you passed the hash | `notDetected` |
+| `unofficialStore` | `detected`, which is normal because it is not from the store | `notDetected` |
+| `adb` | `detected` if USB debugging is on | `unknown` |
 | `obfuscationIssues` | `notDetected` | `notDetected` |
-| `automation` و`multiInstance` | `notDetected` | `unknown` |
-| `timeSpoofing` | `notDetected`، أو `unknown` قبل أندرويد 13 | `unknown` من غير `trustedTime` |
-| `outdatedSystem` | `detected` تحت أندرويد 14، لأن المثال حدّه 34 | `detected` تحت 18.7 |
+| `automation` and `multiInstance` | `notDetected` | `unknown` |
+| `timeSpoofing` | `notDetected`, or `unknown` before Android 13 | `unknown` without `trustedTime` |
+| `outdatedSystem` | `detected` below Android 14, because the minimum of the example is 34 | `detected` below 18.7 |
 | `trafficInterception` | `notDetected` | `notDetected` |
 | `untrustedKeyboard` | `notDetected` | `unknown` |
-| `insecureSettings` | `detected` بتفصيلة `backup`، لأن المثال ما قفلش النسخ الاحتياطي | `notDetected` |
+| `insecureSettings` | `detected` with `backup`, because the example did not turn off the backup | `notDetected` |
 
-على أندرويد 17، `adb` بيرجع `unknown` بدل `notDetected`.
+On Android 17, `adb` answers `unknown` instead of `notDetected`.
 
-**إنذار غلط يوقف النشر:** أي `detected` في `root` أو `hooks` أو `debugger` أو `emulator` أو
-`appIntegrity` على جهاز سليم.
+**A false alarm that stops the release:** any `detected` for `root`, `hooks`, `debugger`,
+`emulator` or `appIntegrity` on an honest device.
 
 ## 4. TestFlight
 
-دي أهم تجربة، لأن الـ Simulator ما بيشغّلش الكود بنفس طريقة التوقيع والتشفير.
+This is the most important test, because the Simulator does not run the code with the same signing
+and encryption.
 
-1. في [App Store Connect](https://appstoreconnect.apple.com)، اعمل تطبيق جديد بنفس الـ bundle ID.
-   لو Apple رفضت `com.appsecurity.appSecurityHandlerExample`، غيّره في Xcode لواحد بتاعك.
-2. ابني الملف:
+1. In [App Store Connect](https://appstoreconnect.apple.com), create a new app with the same bundle
+   ID. If Apple refuses `com.appsecurity.appSecurityHandlerExample`, change it in Xcode to one of
+   your own.
+2. Build the file:
 
    ```bash
    cd example && flutter build ipa --release --obfuscate --split-debug-info=build/symbols --build-name=1.0.0 --build-number=1
    ```
 
-3. ارفع `example/build/ios/ipa/*.ipa` بتطبيق Transporter من Apple. زوّد `build-number` في كل رفع.
-4. جاوب على سؤال التشفير في App Store Connect، وضيف نفسك في Internal Testing.
-5. نزّله من TestFlight على كل آيفون، وكرر خطوات الجزء 3.
-6. على Mac بمعالج Apple، نزّل نفس النسخة من TestFlight. المتوقع: `root: unknown` بتفصيلة `mac`،
-   و`hooks: notDetected`.
+3. Upload `example/build/ios/ipa/*.ipa` with Apple's Transporter app. Raise `build-number` for each
+   upload.
+4. Answer the question about encryption in App Store Connect, and add yourself to Internal Testing.
+5. Install it from TestFlight on each iPhone, and repeat the steps of part 3.
+6. On a Mac with an Apple chip, install the same build from TestFlight. Expected: `root: unknown`
+   with `mac`, and `hooks: notDetected`.
 
-ركّز على `hooks`:
+Look closely at `hooks`:
 
-| التفصيلة | معناها | تعمل إيه |
+| `details` | Meaning | What to do |
 |---|---|---|
-| مفيش، و`notDetected` | الفحص شغال صح | كمّل |
-| `code:` وبعدها اسم التطبيق أو `Flutter` أو `App` | الفحص اتلخبط من تشفير Apple | وقّف النشر وابعت التفصيلة |
-| `code:` وبعدها مكتبة نظام | إصدار iOS ده مختلف، أو SDK عندك بيعدّل الكود | جرّب المثال من غير الـ SDKs، وقارن |
-| `table:` أو `method:` | دالة بتوصّل لكود تاني، غالبًا SDK | نفس المقارنة |
-| `hidden:` | مكتبة مش ظاهرة في قايمة النظام | سجّل الاسم وإصدار iOS |
-| `unknown` | الفحص ما قدرش يقرا الذاكرة | سجّل إصدار iOS والجهاز |
+| Nothing, and `notDetected` | The check works | Go on |
+| `code:` followed by the name of the app, `Flutter` or `App` | Apple's encryption confused the check | Stop the release and report the `details` |
+| `code:` followed by a system library | This iOS version is different, or an SDK of yours changes the code | Try the example without the SDKs, and compare |
+| `table:` or `method:` | A function leads to other code, probably because of an SDK | The same comparison |
+| `hidden:` | A library that the system's list does not show | Write down the name and the iOS version |
+| `unknown` | The check could not read the memory | Write down the iOS version and the device |
 
-للمقارنة، شغّل التطبيق من Xcode مرة: المتوقع `debugger: detected`، و`unofficialStore: detected`
-بتفصيلة `provisioningProfile`. ممكن كمان يظهر `code:` لو فيه breakpoints، وده طبيعي.
+To compare, run the app from Xcode once. Expected: `debugger: detected`, and `unofficialStore:
+detected` with `provisioningProfile`. `code:` can also appear if there are breakpoints, which is
+normal.
 
-**TestFlight مش بديل كامل عن App Store.** ما اتأكدناش إن Apple بتشفّر النسختين بنفس الطريقة، فأول
-إصدار على App Store يسجّل النتايج بس، من غير ما يمنع حد.
+**TestFlight does not fully replace the App Store.** We have not confirmed that Apple encrypts both
+versions in the same way, so the first release on the App Store should only log the results, without
+blocking anyone.
 
 ## 5. Google Play
 
-1. ابني الملف:
+1. Build the file:
 
    ```bash
    cd example && flutter build appbundle --release --obfuscate --split-debug-info=build/symbols --build-name=1.0.0 --build-number=1
    ```
 
-2. ارفعه على Internal testing في Play Console، ونزّله من Google Play على موبايل سليم.
-3. المتوقع: `unofficialStore: notDetected`. ولو بنيت بالـ hash بتاع **Play App
-   Signing** (مش مفتاح الرفع)، `appIntegrity: notDetected`.
-4. لو ظهر `certificate:` أو `apk:` في `appIntegrity`، غالبًا الـ hash غلط. راجع [getting_started.md](getting_started.md#where-to-find-the-values).
+2. Upload it to Internal testing in the Play Console, and install it from Google Play on an honest
+   phone.
+3. Expected: `unofficialStore: notDetected`. If you built with the hash of **Play App Signing** (not
+   of the upload key), also `appIntegrity: notDetected`.
+4. If `certificate:` or `apk:` appears in `appIntegrity`, the hash is probably wrong. See
+   [getting_started.md](getting_started.md#where-to-find-the-values).
 
-## 6. تغييرات يعملها أي مستخدم
+## 6. Changes that any user can make
 
-اعملها والتطبيق في الخلفية، وارجع له. النتيجة المفروض تتغير لوحدها.
+Make them while the app is in the background, then return to it. The result should change by itself.
 
-| اعمل | المتوقع | بعد ما ترجّعه |
+| Do this | Expected | After you undo it |
 |---|---|---|
-| شغّل VPN | `vpn: detected` | `notDetected` |
-| افتح USB debugging (أندرويد) | `adb: detected` | `notDetected`، أو `unknown` على أندرويد 17 |
-| اتصل بشبكة Wi-Fi من غير باسورد (أندرويد 12+) | `unsecureWifi: detected` بتفصيلة `open` | `notDetected` |
-| قدّم الساعة 10 دقايق (أندرويد 13+) | `timeSpoofing: detected` | `notDetected` |
-| حط proxy يدوي في إعدادات الـ Wi-Fi | `trafficInterception: detected` بتفصيلة `proxy:` | `notDetected` |
-| ثبّت شهادة CA، زي بتاعة Charles (أندرويد) | `trafficInterception: detected` بتفصيلة `certificate:` | `notDetected` |
-| اختار كيبورد متثبّت من ملف APK (أندرويد) | `untrustedKeyboard: detected` باسم التطبيق | `notDetected` |
-| شغّل `Block other keyboards` واكتب بكيبورد من App Store (iOS) | كيبورد النظام يظهر بداله | الكيبورد يرجع |
-| شغّل fake GPS (تطبيق معاه صلاحية الموقع) | `locationSpoofing: detected` | بيفضل `detected` لحد ما ييجي موقع حقيقي |
-| خد screenshot | `Taken` بيزيد واحد | – |
-| سجّل الشاشة (أندرويد 15+ أو iOS) | `screenRecording: detected` | `notDetected` |
-| امسح التطبيق ونزّله تاني (iOS) | `deviceIdChanged: detected` | لحد `trustCurrentDevice` |
+| Turn on a VPN | `vpn: detected` | `notDetected` |
+| Turn on USB debugging (Android) | `adb: detected` | `notDetected`, or `unknown` on Android 17 |
+| Join a Wi-Fi without a password (Android 12+) | `unsecureWifi: detected` with `open` | `notDetected` |
+| Set the clock 10 minutes ahead (Android 13+) | `timeSpoofing: detected` | `notDetected` |
+| Set a manual proxy in the Wi-Fi settings | `trafficInterception: detected` with `proxy:` | `notDetected` |
+| Install a CA certificate, such as the one of Charles (Android) | `trafficInterception: detected` with `certificate:` | `notDetected` |
+| Choose a keyboard that was installed from an APK file (Android) | `untrustedKeyboard: detected` with the name of the app | `notDetected` |
+| Turn on `Block other keyboards` and type with a keyboard from the App Store (iOS) | The keyboard of the system appears instead | The other keyboard returns |
+| Run a fake GPS (in an app that has the location permission) | `locationSpoofing: detected` | Stays `detected` until there is a real location |
+| Take a screenshot | `Taken` goes up by one | – |
+| Record the screen (Android 15+ or iOS) | `screenRecording: detected` | `notDetected` |
+| Delete the app and install it again (iOS) | `deviceIdChanged: detected` | Until `trustCurrentDevice` |
 
-## 7. الأجهزة المخترقة
+## 7. Compromised devices
 
-على أجهزة اختبار ملكك بس، ونزّل الأدوات من صفحاتها الرسمية. جرّب كل حالة لوحدها، وارجع لحالة
-سليمة بين كل تجربة والتانية.
+Only on test devices that you own, and download the tools from their official pages. Test each case
+alone, and return to a clean state between two tests.
 
-| الحالة | المتوقع |
+| Case | Expected |
 |---|---|
-| bootloader مفتوح من غير root | `bootloader: detected` بتفصيلة `unlocked` |
-| Magisk بإعداداته العادية | `root: detected` |
-| Magisk مخفي (اسم متغيّر وDenyList) | ممكن يعدّي من `root`. المهم `bootloader` يفضل `detected` |
-| KernelSU أو APatch | لو تطبيق الإدارة متخفي، ممكن يعدّي من `root` |
-| Frida متوصّلة بالتطبيق على أندرويد | `hooks: detected` |
-| LSPosed مفعّل على التطبيق | `hooks: detected` |
-| [Bypass Root Check Pro](https://github.com/Xposed-Modules-Repo/com.gauravssnl.bypassrootcheck.pro) مفعّل على التطبيق | `hooks: detected` بتفاصيل `method:` و`code:libc.so` |
-| نسخة متوقّعة بمفتاح تاني | `appIntegrity: detected` |
-| آيفون عليه jailbreak | `root: detected`، ولو الـ tweaks شغالة في التطبيق `hooks: detected` |
-| تثبيت بـ TrollStore | `unofficialStore: detected` بتفصيلة `trollStore` |
+| An unlocked bootloader without root | `bootloader: detected` with `unlocked` |
+| Magisk with its normal settings | `root: detected` |
+| A hidden Magisk (changed name and DenyList) | It may pass `root`. What matters is that `bootloader` stays `detected` |
+| KernelSU or APatch | If the manager app is hidden, it may pass `root` |
+| Frida attached to the app on Android | `hooks: detected` |
+| LSPosed enabled for the app | `hooks: detected` |
+| [Bypass Root Check Pro](https://github.com/Xposed-Modules-Repo/com.gauravssnl.bypassrootcheck.pro) enabled for the app | `hooks: detected` with `method:` and `code:libc.so` |
+| A build signed with another key | `appIntegrity: detected` |
+| An iPhone with a jailbreak | `root: detected`, and `hooks: detected` if tweaks run in the app |
+| Installed with TrollStore | `unofficialStore: detected` with `trollStore` |
 
-Bypass Root Check Pro محددة في إعداداتها لتطبيق واحد: `com.kimchangyoun.rootbeerFresh.sample`. لو
-LSPosed ما سمحش تختار تطبيقك، ابني نسخة تجربة من المثال بالـ `applicationId` ده، وما تنشرهاش.
-الأداة قديمة (Xposed API 100، فبراير 2024)، فإصدارات LSPosed الجديدة (2.2.x) **بتفشل تحمّلها**
-(`failed to load module`). استخدم إصدار من عصرها زي JingMatrix LSPosed v1.10.1 zygisk.
+The settings of Bypass Root Check Pro name a single app: `com.kimchangyoun.rootbeerFresh.sample`. If
+LSPosed does not let you choose your app, make a test build of the example with that
+`applicationId`, and do not publish it. The tool is old (Xposed API 100, February 2024), so new
+versions of LSPosed (2.2.x) **fail to load it** (`failed to load module`). Use a version of its time,
+such as JingMatrix LSPosed v1.10.1 zygisk.
 
-`notDetected` هنا معناها ثغرة لازم تتسجل، مش إن التجربة فشلت. الأدوات اللي بتخفي نفسها محتاجة
-[التحقق من السيرفر](server_verification.md).
+`notDetected` here means a gap that has to be written down, not that the test failed. Tools that
+hide themselves need [server verification](server_verification.md).
 
-### نتيجة مؤكّدة (emulator أندرويد 14 + Magisk + Zygisk)
+### A confirmed result (Android 14 emulator + Magisk + Zygisk)
 
-اتجرّبت Bypass Root Check Pro الحقيقية، متحقونة فعلاً في التطبيق عن طريق LSPosed v1.10.1
-(الـ log أكّد: "All root detection bypassed"). تطبيقنا طلّع:
+The real Bypass Root Check Pro was tested, and it was really injected into the app through LSPosed
+v1.10.1 (the log confirmed: "All root detection bypassed"). Our app reported:
 
 - **`hooks: detected`** — `[method:File.exists, method:SystemProperties.get,
   method:ApplicationPackageManager.getPackageInfo, method:Runtime.exec, code:libart.so,
-  code:libc.so, code:linker64]`. يعني كشف الأربع دوال المعدّلة والتلاعب في الـ native.
-- **`root: detected`** — رغم إن الأداة كانت بتخبّي الـ root بنشاط، الفحص فضل شايفه عن طريق
-  syscalls والـ mount مباشرة (`/system_ext/bin/su`, `/debug_ramdisk/.magisk`, `mount`). الفرق
-  الوحيد إن دليل `app:` اختفى لأن الأداة خبّت تطبيق Magisk من `getPackageInfo`.
+  code:libc.so, code:linker64]`. So it found the four changed functions and the changes in the
+  native code.
+- **`root: detected`** — although the tool was actively hiding the root, the check still saw it
+  through direct system calls and the mounts (`/system_ext/bin/su`, `/debug_ramdisk/.magisk`,
+  `mount`). The only difference is that the `app:` finding disappeared, because the tool hid the
+  Magisk app from `getPackageInfo`.
 
-ده على emulator، فلسه محتاج تأكيد على جهاز حقيقي. التجربة ما غيّرتش أي فحص.
+This was on an emulator, so it still has to be confirmed on a real device. The test did not change
+any check.
 
-## 8. تسجيل النتايج
+## 8. Write down the results
 
-سطر لكل تجربة، ومعاه صورة الشاشة. انقل التفاصيل بالحرف، لأنها هي اللي بتحدد المشكلة.
+One line for each test, with the picture of the screen. Copy the `details` word for word, because
+they are what identifies the problem.
 
-| التاريخ | الجهاز | النظام | مصدر التثبيت | الحالة | الفحص | النتيجة | التفاصيل | متوقعة؟ |
+| Date | Device | System | Installed from | Case | Check | Result | `details` | Expected? |
 |---|---|---|---|---|---|---|---|---|
 | | | | | | | | | |
 
-## 9. إمتى نقول إنها جاهزة
+## 9. When is it ready?
 
-- [ ] مفيش إنذار يوقف النشر على كل الأجهزة السليمة، في كل مرات الفتح.
-- [ ] `hooks: notDetected` من TestFlight على آيفونين بإصدارين مختلفين.
-- [ ] `appIntegrity` و`unofficialStore` صح من TestFlight وGoogle Play.
-- [ ] Magisk العادي وFrida اتكشفوا.
-- [ ] كل `unknown` ليه سبب معروف.
-- [ ] نسخة App Store الأولى سجّلت النتايج أسبوعين من غير منع، والـ `detected` فيها اتراجعت.
+- [ ] No alarm that stops the release on any honest device, in every one of the launches.
+- [ ] `hooks: notDetected` from TestFlight on two iPhones with different versions.
+- [ ] `appIntegrity` and `unofficialStore` are right from TestFlight and Google Play.
+- [ ] A normal Magisk and Frida were found.
+- [ ] Every `unknown` has a known reason.
+- [ ] The first App Store version logged the results for two weeks without blocking, and every
+      `detected` in them was reviewed.
 
-بعد كده ابدأ المنع تدريجيًا، وبدليلين مع بعض أو بالتحقق من السيرفر، مش بفحص واحد.
+After that, start to block step by step, and with two findings together or with server verification,
+not because of a single check.
