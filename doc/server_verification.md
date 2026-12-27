@@ -122,6 +122,27 @@ function playIntegrityVerdict(payload, { packageName, challenge, now = Date.now(
 }
 ```
 
+#### Apps that can see or control the screen
+
+Google can also say whether other apps that run now can record the screen, control the device or
+draw over your app, as fraudsters do with remote control apps. Turn on *app access risk* for your
+app in the Play Console, and read it from the same payload:
+
+```js
+const apps = payload.environmentDetails?.appAccessRiskVerdict?.appsDetected;
+const isWatched = ['UNKNOWN_CAPTURING', 'UNKNOWN_CONTROLLING'].some((risk) => apps?.includes(risk));
+```
+
+- `UNKNOWN_` apps did not come from Google Play or with the device. A work profile can make an
+  honest app `UNKNOWN_` too. `KNOWN_` apps can be misused as well, but many honest users have them.
+- Google leaves out accessibility services that it has verified, so blind users can go on.
+- If `apps` is missing, Google did not check. That does not mean that all is well.
+
+This is not a part of the `ServerVerdict`: use it on your server, for example to refuse a payment
+until the user closes the other app. Call `checkThreat(SecurityThreat.root)` right before a
+payment: it always sends a new proof, while other checks can use an older one. See
+[Google's description](https://developer.android.com/google/play/integrity/verdicts).
+
 If you also publish outside Google Play, leave out `isFromStore`, and `isAppGenuine`
 too if another store signs the app with its own key. The local checks then use
 `androidStores` and `androidCertificateHashes`. Devices without Google Play, such as
@@ -178,6 +199,20 @@ Use a maintained library, or follow
   `keyId`. Save the public key and the counter for this user.
 - **`appAttestAssertion`:** `token` is the assertion as base64. The signed client data
   is the challenge. Verify it with the saved key, and check that the counter grew.
+
+The attestation also says how the app was distributed. Read `apple_validation_category_01` from the
+extensions of the authenticator data:
+
+| Value | The app is from | Accept it |
+|---|---|---|
+| 4 | The App Store | Yes |
+| 2 | TestFlight | If you test with it |
+| 3 | Xcode | Only on your test server |
+| 5 | An enterprise or ad hoc profile | Only if you distribute like that |
+| Others | | No |
+
+This finds a copy of your app that someone signed again. If the value is missing, do not refuse the
+app for that alone.
 
 Return `{ "isAppGenuine": true }` if all is well, and `false` if not. If you do not
 have the key, return `{}`: the local check decides this time, and the app registers a
