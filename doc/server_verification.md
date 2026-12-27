@@ -9,12 +9,15 @@ which are much harder to fake than a check inside the app.
 | `isAppGenuine` | `appIntegrity` | Yes | Yes |
 | `isFromStore` | `unofficialStore` | Yes | Leave it out |
 | `isDeviceGenuine` | `root`, `bootloader` and `emulator` | Yes | Leave it out |
+| `isBootGenuine` | `bootloader` alone, from the [key attestation](#key-attestation) | Optional | Leave it out |
 
 - `true` is `notDetected`, `false` is `detected`, and the local check does not run.
 - A missing answer leaves that threat to the local check. So on iOS the package
   still looks for a jailbreak itself.
 - On Android 12 and older, `bootloader` is also checked locally when the device is
   genuine, because Google does not need proof from the hardware there.
+- If `isBootGenuine` and `isDeviceGenuine` are both `false`, the local checks decide `root` and
+  `emulator`: Google refuses every system that the maker did not sign, rooted or not.
 - If there is no verdict at all, for example without a network, the local checks run
   and `status.source` is `ThreatSource.fallback`.
 
@@ -148,8 +151,10 @@ Use a maintained library, such as Google's
 
 What a failure means:
 
-- **2 to 5:** return `isDeviceGenuine: false`. For 5, that includes honest devices with another
-  system, such as GrapheneOS.
+- **2 to 4:** return `isDeviceGenuine: false`.
+- **5:** return `isBootGenuine: false`, and `true` if 1 to 6 are fine. Honest devices with another
+  system, such as GrapheneOS, fail too. They are then reported as `bootloader` only, and not as
+  `root` and `emulator`.
 - **1, or `keyAttestation` is missing:** a tool may have blocked it, but some honest devices
   have no attestation from hardware either. Do not return `false` for this alone.
 - **6 and 7:** an honest device can have a revoked key, because makers share keys between

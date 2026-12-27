@@ -107,6 +107,13 @@ class _Answer {
   bool? isGood(SecurityThreat threat) => switch (threat) {
     SecurityThreat.appIntegrity => _verdict.isAppGenuine,
     SecurityThreat.unofficialStore => _verdict.isFromStore,
+    SecurityThreat.bootloader when _verdict.isBootGenuine != null =>
+      _verdict.isBootGenuine,
+    // The start of the device already explains why Google refused it.
+    SecurityThreat.root || SecurityThreat.emulator
+        when _verdict.isBootGenuine == false &&
+            _verdict.isDeviceGenuine == false =>
+      null,
     // A good device can still be unlocked if Google did not ask its hardware.
     SecurityThreat.bootloader
         when !_provesBootloader && _verdict.isDeviceGenuine == true =>

@@ -80,6 +80,7 @@ class ServerVerdict {
     this.isAppGenuine,
     this.isDeviceGenuine,
     this.isFromStore,
+    this.isBootGenuine,
   });
 
   /// Reads the names of the fields from JSON. A missing one is null.
@@ -89,6 +90,7 @@ class ServerVerdict {
     isAppGenuine: json['isAppGenuine'] as bool?,
     isDeviceGenuine: json['isDeviceGenuine'] as bool?,
     isFromStore: json['isFromStore'] as bool?,
+    isBootGenuine: json['isBootGenuine'] as bool?,
   );
 
   /// Decides `appIntegrity`. On iOS, anything but true also makes the next
@@ -97,7 +99,15 @@ class ServerVerdict {
 
   /// Decides `root`, `bootloader` and `emulator` together, because Google does
   /// not say which one is wrong. App Attest does not answer this.
+  ///
+  /// If [isBootGenuine] is false, a false here says nothing more: every system
+  /// that the maker did not sign fails. `root` and `emulator` are then left to
+  /// the local checks.
   final bool? isDeviceGenuine;
+
+  /// Decides `bootloader` alone: whether the key attestation says that the
+  /// bootloader is locked and the system is the maker's.
+  final bool? isBootGenuine;
 
   /// Decides `unofficialStore`.
   final bool? isFromStore;

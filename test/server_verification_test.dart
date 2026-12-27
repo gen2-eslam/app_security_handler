@@ -193,6 +193,57 @@ void main() {
     },
   );
 
+  test('a bad boot alone does not mean root or an emulator', () async {
+    Future<Map<SecurityThreat, ThreatSource>> sources(
+      ServerVerdict verdict,
+    ) async {
+      configure((_) => verdict);
+      return {
+        for (final threat in [
+          SecurityThreat.root,
+          SecurityThreat.bootloader,
+          SecurityThreat.emulator,
+        ])
+          threat: (await handler.checkThreat(threat)).source,
+      };
+    }
+
+    // Such as GrapheneOS.
+    expect(
+      await sources(
+        ServerVerdict.fromJson(const {
+          'isDeviceGenuine': false,
+          'isBootGenuine': false,
+        }),
+      ),
+      {
+        SecurityThreat.root: ThreatSource.local,
+        SecurityThreat.bootloader: ThreatSource.server,
+        SecurityThreat.emulator: ThreatSource.local,
+      },
+    );
+    final bad = await handler.checkThreat(SecurityThreat.bootloader);
+    expect(bad.state, ThreatState.detected);
+
+    // Google refused it for another reason.
+    configure(
+      (_) => const ServerVerdict(isDeviceGenuine: false, isBootGenuine: true),
+    );
+    final root = await handler.checkThreat(SecurityThreat.root);
+    expect(root.state, ThreatState.detected);
+    final boot = await handler.checkThreat(SecurityThreat.bootloader);
+    expect(boot.state, ThreatState.notDetected);
+    expect(boot.source, ThreatSource.server);
+
+    // The attestation also counts where Play Integrity does not prove it.
+    proof = () => {'type': 'playIntegrity', 'token': 't'};
+    configure(
+      (_) => const ServerVerdict(isDeviceGenuine: true, isBootGenuine: true),
+    );
+    final old = await handler.checkThreat(SecurityThreat.bootloader);
+    expect(old.source, ThreatSource.server);
+  });
+
   test('an old Android is asked about its bootloader itself', () async {
     proof = () => {'type': 'playIntegrity', 'token': 't'};
     configure((_) => _good);
