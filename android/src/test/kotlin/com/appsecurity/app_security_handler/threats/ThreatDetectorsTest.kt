@@ -302,6 +302,40 @@ internal class ThreatDetectorsTest {
     }
 
     @Test
+    fun `emulator is found by its apps and its graphics driver`() {
+        val phone =
+            EmulatorDetector.BuildInfo(
+                "qcom", "maker/phone:16/x/1:user/release-keys", "phone", "Phone 1", "Maker",
+                "maker", "phone",
+            )
+
+        fun check(
+            apps: List<String> = emptyList(),
+            renderer: () -> String = { "" },
+        ) = EmulatorDetector(FakeProbe(), phone, { apps }, renderer).check()
+        assertEquals(
+            detected("app:com.bluestacks.settings"),
+            check(listOf("com.android.settings", "com.bluestacks.settings")),
+        )
+        assertEquals(
+            detected("renderer:android emulator"),
+            check { "Android Emulator OpenGL ES Translator (ANGLE (Google, SwiftShader))" },
+        )
+        assertEquals(detected("renderer:swiftshader"), check { "Google SwiftShader" })
+        for (real in listOf(
+            "Adreno (TM) 740", "Mali-G715", "ANGLE (Samsung Xclipse 940) on Vulkan 1.3.279",
+            "PowerVR Rogue GE8320", "NVIDIA Tegra", "Mesa Intel(R) UHD Graphics (TGL GT2)", "virgl",
+        )) {
+            assertEquals(clean, check { real }, real)
+        }
+        // The other signs still count if the driver fails.
+        assertEquals(
+            detected("app:com.bignox.app"),
+            check(listOf("com.bignox.app")) { error("no driver") },
+        )
+    }
+
+    @Test
     fun `app integrity compares the package and every certificate`() {
         fun check(
             config: Map<String, Any>,

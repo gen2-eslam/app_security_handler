@@ -82,7 +82,16 @@ internal class ThreatChecks(
                         probe,
                         context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0,
                     ) { Debug.isDebuggerConnected() || Debug.waitingForDebugger() },
-                    EmulatorDetector(probe),
+                    EmulatorDetector(
+                        probe,
+                        systemApps = {
+                            // Only those that the queries in the manifest let the app see.
+                            packages.getInstalledApplications(0)
+                                .filter { it.flags and ApplicationInfo.FLAG_SYSTEM != 0 }
+                                .map { it.packageName }
+                        },
+                        renderer = GraphicsProbe::renderer,
+                    ),
                     AppIntegrityDetector(
                         name,
                         {

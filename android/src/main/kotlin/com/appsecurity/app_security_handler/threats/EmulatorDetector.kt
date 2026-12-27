@@ -5,7 +5,8 @@ import com.appsecurity.app_security_handler.detectors.DetectionResult
 import com.appsecurity.app_security_handler.detectors.ThreatDetector
 
 /**
- * Finds an emulator by the names it gives its hardware and by its own files.
+ * Finds an emulator by the names it gives its hardware, by its own files and apps,
+ * and by its graphics driver.
  *
  * A tool in the app can change the names in [Build], so the system properties that
  * they come from are checked too.
@@ -13,6 +14,8 @@ import com.appsecurity.app_security_handler.detectors.ThreatDetector
 internal class EmulatorDetector(
     private val probe: DeviceProbe,
     private val build: BuildInfo = BuildInfo(),
+    private val systemApps: () -> List<String> = { emptyList() },
+    private val renderer: () -> String = { "" },
 ) : ThreatDetector {
     data class BuildInfo(
         val hardware: String = Build.HARDWARE.orEmpty(),
@@ -56,8 +59,21 @@ internal class EmulatorDetector(
         resultOf(
             (build.findings() + systemBuild().findings()).distinct() +
                 PROPERTIES.filter { probe.property(it) == "1" }.map { "property:$it" } +
-                FILES.filter(probe::exists).map { "file:$it" },
+                FILES.filter(probe::exists).map { "file:$it" } +
+                systemApps().filter { app -> APPS.any(app::startsWith) }.map { "app:$it" } +
+                rendererFindings(),
         )
+
+    private fun rendererFindings(): List<String> {
+        val name =
+            try {
+                renderer()
+            } catch (_: RuntimeException) {
+                // The other signs still count if the driver fails.
+                ""
+            }
+        return RENDERERS.filter { it in name.lowercase() }.take(1).map { "renderer:$it" }
+    }
 
     private fun systemBuild() =
         BuildInfo(
@@ -73,6 +89,23 @@ internal class EmulatorDetector(
     private companion object {
         val HARDWARE = setOf("goldfish", "ranchu", "vbox86", "nox", "ttvm_x86", "cutf_cvm")
         val PRODUCTS = listOf("sdk_gphone", "sdk_google", "google_sdk", "vbox86p", "sdk_x86")
+
+        /** Only counted when they came with the system. BlueStacks also had apps for phones. */
+        val APPS =
+            listOf(
+                "com.bluestacks.", "com.bignox.", "com.microvirt.", "com.ldmnq.", "com.vphone.",
+                "cn.itools.", "com.google.android.launcher.layouts.genymotion",
+            )
+
+        /**
+         * Drivers that draw on the processor or on the graphics card of a computer.
+         * Without Mesa, virgl and Intel, because Chromebooks have those too.
+         */
+        val RENDERERS =
+            listOf(
+                "android emulator", "swiftshader", "llvmpipe", "bluestacks", "virtualbox",
+                "vmware", "geforce",
+            )
         val PROPERTIES = listOf("ro.kernel.qemu", "ro.boot.qemu")
         val FILES =
             listOf(

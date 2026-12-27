@@ -2,6 +2,9 @@
 
 * Android: `hooks` compares the answers of `File.exists` and `SystemProperties.get` with those
   of the system, and reports a difference as `answer:<class>.<name>`.
+* Android: `emulator` also finds emulators by their graphics driver (`renderer:<name>`) and
+  the apps that come with them (`app:<package>`). The manifest adds `<queries>` entries for
+  launchers and for an app of Genymotion.
 
 ## 1.5.0
 
