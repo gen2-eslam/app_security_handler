@@ -1,3 +1,24 @@
+## 1.8.0
+
+Fewer false alarms:
+
+* Android: `hooks` no longer reports `table:<library>` for a library that was made for pages of
+  4 KB, on a device with pages of 16 KB.
+* Android: `appIntegrity` reads version 3.2 of the APK signature, which Android 17 uses for apps
+  that are also signed with a quantum-safe key.
+* Android: `setObscuredTouchBlocking` no longer hides the app from accessibility services on
+  Android 14 and later. Use `setScreenControlBlocking` for that.
+* iOS: `hooks` no longer reports an app, or a library inside it, only because a part of its name
+  is the name of a hooking tool, such as "substitute".
+* `ServerVerdict.isBootGenuine` lets your server decide `bootloader` alone. If it is false, a
+  false `isDeviceGenuine` no longer counts as `root` and `emulator`, for example on GrapheneOS.
+
+Fewer gaps:
+
+* Android: `root` is `unknown` with `noMounts`, and not `notDetected`, if the app cannot read what
+  is mounted.
+* Android: `onOngoingCall` also finds calls whose sound goes to another device.
+
 ## 1.7.0
 
 * Android: `root` also looks for `su` in the folders of `PATH`, for the `magisk` file in every

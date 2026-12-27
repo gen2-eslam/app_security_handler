@@ -49,7 +49,7 @@ dependencies:
   app_security_handler:
     git:
       url: https://github.com/gen2-eslam/app_security_handler.git
-      ref: 1.7.0
+      ref: 1.8.0
 ```
 
 [Getting started](doc/getting_started.md) has the setup of each platform and where to find the
