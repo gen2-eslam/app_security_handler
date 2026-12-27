@@ -1,3 +1,17 @@
+## 1.9.0
+
+* Android: `root` finds files of Magisk or KernelSU modules over the system (`mount:module`).
+* Android: `hooks` finds a library that was loaded from memory, whatever its name is
+  (`library:memory`), such as a renamed Frida.
+* Android: `debugger` looks at every thread, and asks again after half a second, because Android
+  itself attaches for a moment when it reports a problem.
+* Android: `emulator` finds the sensors of Android's emulator (`sensor:goldfish`).
+* iOS: `root` finds a folder mounted over the libraries of iOS (`mount:/usr/lib`), as some versions
+  of Dopamine do.
+* iOS: `hooks` also reports libraries from the folders of a jailbreak whose names it does not know.
+* Documentation: what your server can check with Google's app access risk and with the validation
+  category of App Attest.
+
 ## 1.8.0
 
 Fewer false alarms:
