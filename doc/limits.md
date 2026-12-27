@@ -93,6 +93,10 @@ signals instead of blocking the user on it alone.
 - On iOS, the signs of a virtual iPhone (`file:`, `board:`, `virtualMachine` and `noGpu`)
   come from public descriptions and have not been tested on one, so they are
   only reported as `unknown`. Its owner can hide them all.
+- On Android devices with pages of 16 KB, a library that was made for pages of 4 KB is copied into
+  memory. `hooks` cannot compare the code of such a copy with its file.
+- On iOS, `hooks` knows the libraries inside the app only by their exact names, so that an honest
+  name does not lock the app. A hooking library that was renamed there is not found by its name.
 - `mount:writable` in the details of `root` has not been tested on many real devices. A test
   build of Android whose system was made writable with `adb remount` is reported too.
 - roothide gives its files random names, so `root` only finds it on iOS by a library that it

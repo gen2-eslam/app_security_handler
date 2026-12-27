@@ -259,11 +259,37 @@ final class ThreatDetectorTests: XCTestCase {
       HookDetector(probe: probe(libraries: ["/tmp/FridaGadget.dylib"])).check().details,
       ["library:frida"])
     let folder = "/var/containers/Bundle/Application/1A2B/Friday.app"
+    let inApp = { (path: String) in
+      HookDetector(probe: self.probe(libraries: ["/private\(folder)/\(path)"]), appFolder: folder)
+        .check()
+    }
+    for path in [
+      "Friday", "Frameworks/Substitutes.framework/Substitutes",
+      "Frameworks/FridaKitchen.framework/FridaKitchen",
+      "Frameworks/PlayerSubstitute.framework/PlayerSubstitute",
+    ] {
+      XCTAssertEqual(inApp(path).state, .inactive, path)
+    }
+    // The name of the app itself says nothing either.
+    let honest = "/var/containers/Bundle/Application/1A2B/Frida Kahlo.app"
     XCTAssertEqual(
-      HookDetector(probe: probe(libraries: ["\(folder)/Friday"])).check().state, .inactive)
+      HookDetector(
+        probe: probe(libraries: [
+          "\(honest)/Frida Kahlo", "\(honest)/Frameworks/Flutter.framework/Flutter",
+        ]), appFolder: "/private\(honest)"
+      ).check().state, .inactive)
+    for (path, name) in [
+      ("Frameworks/FridaGadget.dylib", "frida"),
+      ("Frameworks/FridaGadget.framework/FridaGadget", "frida"),
+      ("Frameworks/MobileSubstrate.dylib", "mobilesubstrate"),
+      ("libsubstitute.dylib", "substitute"), ("libellekit.dylib", "ellekit"),
+    ] {
+      XCTAssertEqual(inApp(path).details, ["library:\(name)"], path)
+    }
     XCTAssertEqual(
-      HookDetector(probe: probe(libraries: ["\(folder)/Frameworks/FridaGadget.dylib"])).check()
-        .details, ["library:frida"])
+      HookDetector(
+        probe: probe(libraries: ["/var/jb/usr/lib/libsubstitute.2.dylib"]), appFolder: folder
+      ).check().details, ["library:substitute"])
     XCTAssertEqual(HookDetector(probe: probe(port: 27042)).check().details, ["port:27042"])
     XCTAssertEqual(
       HookDetector(probe: probe(threads: ["gum-js-loop"])).check().details,

@@ -13,18 +13,44 @@ final class HookDetector: ThreatDetector {
     "libhooker", "ellekit", "tweakinject", "tweakloader", "sslkillswitch", "systemhook",
   ]
 
+  /// The exact names of the same libraries inside the app, where a changed copy of the
+  /// app has them. An honest app can have a part of these words in its names.
+  private static let namesInApp: Set = [
+    "fridagadget", "frida-gadget", "libfridagadget", "libfrida-gadget", "fridaagent",
+    "frida-agent", "libfrida-agent", "cynject", "libcycript", "mobilesubstrate",
+    "substrateloader", "substitute", "libsubstitute",
+    "substitute-loader", "libhooker", "ellekit", "libellekit", "tweakinject", "tweakloader",
+    "sslkillswitch", "sslkillswitch2", "systemhook",
+  ]
+
   private static let threads = ["gum-js-loop", "pool-frida", "frida-"]
 
   private let probe: ProcessProbe
+  private let appFolder: String
 
-  init(probe: ProcessProbe = ProcessProbe()) {
+  init(probe: ProcessProbe = ProcessProbe(), appFolder: String = Bundle.main.bundlePath) {
     self.probe = probe
+    self.appFolder = Self.withoutPrivate(appFolder)
+  }
+
+  /// `/var` is a link to `/private/var`, and iOS uses both names.
+  private static func withoutPrivate(_ path: String) -> String {
+    path.hasPrefix("/private/") ? String(path.dropFirst("/private".count)) : path
+  }
+
+  /// What to search for a known name. Empty for the app's own files.
+  private func searchable(_ path: String) -> String {
+    let path = Self.withoutPrivate(path)
+    guard path.hasPrefix(appFolder + "/") else { return path.lowercased() }
+    let file = path.split(separator: "/").last.map { $0.lowercased() } ?? ""
+    let name = file.hasSuffix(".dylib") ? String(file.dropLast(".dylib".count)) : file
+    return Self.namesInApp.contains(name) ? name : ""
   }
 
   func check() -> DetectionResult {
-    // An honest app can have "friday" in its name, and "frida" is a part of it.
+    // "friday" is an honest word, and "frida" is a part of it.
     let loaded = probe.loadedLibraries().map {
-      $0.lowercased().replacingOccurrences(of: "friday", with: "")
+      searchable($0).replacingOccurrences(of: "friday", with: "")
     }
     var findings = Self.libraries.filter { name in loaded.contains { $0.contains(name) } }
       .map { "library:\($0)" }

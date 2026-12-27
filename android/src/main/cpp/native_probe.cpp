@@ -17,7 +17,6 @@
 #include <unistd.h>
 
 #include <algorithm>
-#include <iterator>
 #include <string>
 #include <vector>
 
@@ -264,6 +263,52 @@ bool IsForeignCode(const Mapping& mapping) {
   return !mapping.HasFile();
 }
 
+struct Range {
+  uint64_t start;
+  uint64_t end;
+};
+
+// Where the app's own libraries are loaded.
+int AddAppLibrary(dl_phdr_info* info, size_t, void* ranges) {
+  const std::string path = info->dlpi_name == nullptr ? "" : info->dlpi_name;
+  const auto starts_with = [&](const char* folder) { return path.rfind(folder, 0) == 0; };
+  if (!starts_with("/data/app/") && !starts_with("/data/data/") &&
+      !starts_with("/data/user/") && !starts_with("/mnt/expand/")) {
+    return 0;
+  }
+  uint64_t start = UINT64_MAX;
+  uint64_t end = 0;
+  for (int i = 0; i < info->dlpi_phnum; i++) {
+    const auto& part = info->dlpi_phdr[i];
+    if (part.p_type != PT_LOAD) continue;
+    start = std::min<uint64_t>(start, info->dlpi_addr + part.p_vaddr);
+    end = std::max<uint64_t>(end, info->dlpi_addr + part.p_vaddr + part.p_memsz);
+  }
+  if (start >= end) return 0;
+  const uint64_t page_size = sysconf(_SC_PAGESIZE);
+  static_cast<std::vector<Range>*>(ranges)->push_back(
+      {start / page_size * page_size, (end + page_size - 1) / page_size * page_size});
+  return 0;
+}
+
+// Android copies a library that was made for pages of 4 KB into memory if the device
+// has larger pages. Its code then belongs to no file, but the linker still knows it.
+std::vector<Mapping> FindForeignCode(const std::vector<Mapping>& mappings) {
+  std::vector<Range> copies;
+  if (sysconf(_SC_PAGESIZE) > 4096) dl_iterate_phdr(AddAppLibrary, &copies);
+  std::vector<Mapping> foreign;
+  for (const auto& mapping : mappings) {
+    if (!IsForeignCode(mapping)) continue;
+    const bool is_unnamed = mapping.path.empty() || mapping.path.rfind("[anon", 0) == 0;
+    const bool is_copy =
+        is_unnamed && std::any_of(copies.begin(), copies.end(), [&](const Range& range) {
+          return mapping.start >= range.start && mapping.end <= range.end;
+        });
+    if (!is_copy) foreign.push_back(mapping);
+  }
+  return foreign;
+}
+
 const Mapping* FindMapping(const std::vector<Mapping>& mappings, uint64_t address) {
   // The mappings are in order.
   auto next = std::upper_bound(
@@ -308,9 +353,7 @@ bool FindChangedTables(std::vector<std::string>* names) {
   dl_iterate_phdr(AddTables, &tables);
   std::vector<Mapping> mappings;
   if (!ReadMappings(&mappings)) return false;
-  std::vector<Mapping> foreign;
-  std::copy_if(mappings.begin(), mappings.end(), std::back_inserter(foreign),
-               IsForeignCode);
+  const std::vector<Mapping> foreign = FindForeignCode(mappings);
   if (foreign.empty()) return true;
   const File memory("/proc/self/mem");
   std::vector<uintptr_t> values;
@@ -378,22 +421,23 @@ std::vector<jint> FindChangedMethods(JNIEnv* env, jobjectArray methods,
   if (size == 0 || !ReadMappings(&mappings)) return {};
   const File memory("/proc/self/mem");
   // The last field of a record is the address of the method's code.
-  const auto code_of = [&](uint64_t method) -> const Mapping* {
+  const auto code_of = [&](uint64_t method,
+                           const std::vector<Mapping>& in) -> const Mapping* {
     uintptr_t code = 0;
     if (!ReadMemory(method + size - sizeof(code), &code, sizeof(code), memory)) {
       return nullptr;
     }
-    return FindMapping(mappings, code);
+    return FindMapping(in, code);
   };
   for (const uint64_t sample : sample_addresses) {
-    const Mapping* code = code_of(sample);
+    const Mapping* code = code_of(sample, mappings);
     // This Android version stores methods in another way.
     if (code == nullptr || !code->is_executable) return {};
   }
+  const std::vector<Mapping> foreign = FindForeignCode(mappings);
   std::vector<jint> changed;
   for (size_t i = 0; i < addresses.size(); i++) {
-    const Mapping* code = code_of(addresses[i]);
-    if (code != nullptr && IsForeignCode(*code)) changed.push_back(static_cast<jint>(i));
+    if (code_of(addresses[i], foreign) != nullptr) changed.push_back(static_cast<jint>(i));
   }
   return changed;
 }
