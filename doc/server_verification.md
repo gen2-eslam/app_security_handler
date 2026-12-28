@@ -114,13 +114,20 @@ function playIntegrityVerdict(payload, { packageName, challenge, now = Date.now(
   const license = payload.accountDetails?.appLicensingVerdict;
   // Google leaves the list out when the device fails, so missing means false.
   const device = payload.deviceIntegrity?.deviceRecognitionVerdict ?? [];
+  // Google Play Games on PC. Undefined, so the local checks decide.
+  const isOnlyVirtual =
+    device.includes('MEETS_VIRTUAL_INTEGRITY') && !device.includes('MEETS_DEVICE_INTEGRITY');
   return {
     isAppGenuine: { PLAY_RECOGNIZED: true, UNRECOGNIZED_VERSION: false }[app],
     isFromStore: { LICENSED: true, UNLICENSED: false }[license],
-    isDeviceGenuine: device.includes('MEETS_DEVICE_INTEGRITY'),
+    isDeviceGenuine: isOnlyVirtual ? undefined : device.includes('MEETS_DEVICE_INTEGRITY'),
   };
 }
 ```
+
+Google only gives `MEETS_VIRTUAL_INTEGRITY` if you release your app for Google Play Games on PC. It
+means an emulator that Google trusts. With `false`, its honest players would be reported as `root`
+and `bootloader` too. The local check still reports `emulator` there, see [limits](limits.md).
 
 #### Apps that can see or control the screen
 
@@ -170,14 +177,16 @@ Use a maintained library, such as Google's
    [the list of revoked keys](https://android.googleapis.com/attestation/status).
 7. `osPatchLevel` is not older than you accept.
 
-What a failure means:
+What a failure means. Start with 1: a statement from `Software` normally leads to another
+root, so if 1 fails, do not judge the rest.
 
-- **2 to 4:** return `isDeviceGenuine: false`.
+- **2 to 4, while 1 is fine:** return `isDeviceGenuine: false`.
 - **5:** return `isBootGenuine: false`, and `true` if 1 to 6 are fine. Honest devices with another
   system, such as GrapheneOS, fail too. They are then reported as `bootloader` only, and not as
   `root` and `emulator`.
 - **1, or `keyAttestation` is missing:** a tool may have blocked it, but some honest devices
-  have no attestation from hardware either. Do not return `false` for this alone.
+  have no attestation from hardware either. Do not return `false` for this alone: leave out
+  `isBootGenuine`, and let Play Integrity decide `isDeviceGenuine`.
 - **6 and 7:** an honest device can have a revoked key, because makers share keys between
   devices, or an old system.
 

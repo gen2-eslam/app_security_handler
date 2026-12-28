@@ -1,3 +1,9 @@
+## Unreleased
+
+* Documentation: the example for Play Integrity no longer reports honest players on Google Play
+  Games on PC as `root` and `bootloader`. If you copied it to your server, update it there.
+* Documentation: what to do with a key attestation from software, where two rules disagreed.
+
 ## 1.9.1
 
 Fewer false alarms:
