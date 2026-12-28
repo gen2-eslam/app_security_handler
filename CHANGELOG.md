@@ -1,3 +1,27 @@
+## 1.9.1
+
+Fewer false alarms:
+
+* Android: `hooks` ignores the name of your own app, which can contain a word such as `frida`.
+* Android: `biometricsChanged` is no longer `detected` when the key store itself fails.
+
+No good answer without a full check:
+
+* A check that gives no answer for 30 seconds is `unknown` with `timeout`. Before, it stopped the
+  repeats of that check until the app was opened again.
+* Android: `appIntegrity` is `unknown` with `noApkCertificate` if the APK file cannot be read.
+* Android: `bootloader` is `unknown` with `expiredCertificate` if a certificate is out of date, as
+  Google asks. Old keys from the factory still count.
+* Android: a missing native function makes a check `unknown`, and does not close the app.
+* iOS: `root` is `unknown` with `noMounts` if the app cannot read what is mounted.
+
+Also:
+
+* Android 11 to 13: `setScreenControlBlocking` keeps back the events that tell accessibility
+  services what the user types.
+* `ServerVerdict.isAppAttestKeySaved`: your server can say that it has the App Attest key but cannot
+  judge the app now, so that the app does not make another key.
+
 ## 1.9.0
 
 * Android: `root` finds files of Magisk or KernelSU modules over the system (`mount:module`).
