@@ -79,7 +79,7 @@ internal class ThreatChecks(
             return ThreatChecks(
                 listOf(
                     RootDetector(probe, isInstalled, Build.TAGS),
-                    HookDetector(probe),
+                    HookDetector(probe, name),
                     DebuggerDetector(
                         probe,
                         context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0,

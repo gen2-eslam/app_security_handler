@@ -13,8 +13,12 @@ import com.appsecurity.app_security_handler.detectors.ThreatDetector
  */
 internal class HookDetector(
     private val probe: DeviceProbe,
+    packageName: String = "",
 ) : ThreatDetector {
     override val id = "hooks"
+
+    /** The app's own folder, whose name can contain any word. */
+    private val ownFolder = "/${packageName.lowercase()}/"
 
     override fun check(): DetectionResult {
         val maps = probe.lines("/proc/self/maps")
@@ -22,7 +26,9 @@ internal class HookDetector(
         val findings =
             buildList {
                 val files = maps.orEmpty().map(::searchable)
-                LIBRARIES.filter { name -> files.any { name in it } }.forEach { add("library:$it") }
+                LIBRARIES.filter { name -> files.any { name in it } }.forEach {
+                    add("library:${it.removeSuffix(".")}")
+                }
                 if (probe.hasLibraryInMemory()) add("library:memory")
                 val threads = probe.threadNames()
                 THREADS.filter { name -> threads.any { it.startsWith(name) } }.forEach {
@@ -45,7 +51,7 @@ internal class HookDetector(
         val path = '/' + line.substringAfter('/', "")
         val name = if (path.startsWith("/data/app/")) path.substringAfterLast('/') else path
         // An honest app can have this word in its name, and "frida" is a part of it.
-        return name.lowercase().replace("friday", "")
+        return name.lowercase().replace(ownFolder, "/").replace("friday", "")
     }
 
     private companion object {
@@ -53,7 +59,7 @@ internal class HookDetector(
         val LIBRARIES =
             listOf(
                 "frida", "xposed", "lspd", "lspatch", "libsubstrate", "libriru", "libsandhook",
-                "libwhale", "libpine",
+                "libwhale", "libpine.",
             )
         val THREADS = listOf("gum-js-loop", "pool-frida", "frida-", "linjector")
         val PIPES = listOf("linjector", "frida")

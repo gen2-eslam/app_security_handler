@@ -705,3 +705,39 @@ internal class ThreatDetectorsTest {
         )
     }
 }
+
+    @Test
+    fun `the name of the app itself is not a hook`() {
+        for (name in listOf("com.elfrida.app", "com.Exposed.app", "io.frida")) {
+            fun check(
+                path: String,
+                open: String = "",
+            ) = HookDetector(
+                FakeProbe(
+                    contents = mapOf("/proc/self/maps" to listOf("7f0-7f1 r-xp 0 fe:00 1 $path")),
+                    openFiles = listOf(open),
+                ),
+                name,
+            ).check()
+            for (folder in listOf("/data/data/$name", "/data/user/0/$name", "/data/user_de/0/$name")) {
+                assertEquals(clean, check("$folder/a.db-shm", "$folder/a.db"), folder)
+                assertEquals(detected("library:frida"), check("$folder/libfrida-gadget.so"))
+                assertEquals(detected("pipe"), check("/a", "$folder/linjector-1"))
+            }
+            // Only the folder with exactly this name.
+            assertEquals(detected("library:frida"), check("/data/data/x.frida/a.so"))
+        }
+    }
+
+    @Test
+    fun `a library whose name only starts like a hooking one is honest`() {
+        fun check(file: String) =
+            HookDetector(
+                FakeProbe(
+                    contents =
+                        mapOf("/proc/self/maps" to listOf("7f0-7f1 r-xp 0 fe:00 1 /data/app/a/$file")),
+                ),
+            ).check()
+        assertEquals(clean, check("libpineapple.so"))
+        assertEquals(detected("library:libpine"), check("libpine.so"))
+    }
