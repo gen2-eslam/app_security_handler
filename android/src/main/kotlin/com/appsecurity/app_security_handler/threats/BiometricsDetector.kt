@@ -68,9 +68,9 @@ internal class SystemBiometricKey : BiometricKey {
         val key =
             try {
                 KeyStore.getInstance(STORE).apply { load(null) }.getKey(ALIAS, null)
-            } catch (_: UnrecoverableKeyException) {
-                // Some versions say it here instead of when the key is used.
-                return BiometricKey.State.INVALIDATED
+            } catch (error: UnrecoverableKeyException) {
+                if (isInvalidated(error)) return BiometricKey.State.INVALIDATED
+                throw error
             } ?: return BiometricKey.State.MISSING
         return try {
             // Only prepares the key. Using it would need the user's finger.
@@ -103,9 +103,20 @@ internal class SystemBiometricKey : BiometricKey {
 
     override fun delete() = KeyStore.getInstance(STORE).apply { load(null) }.deleteEntry(ALIAS)
 
-    private companion object {
-        const val STORE = "AndroidKeyStore"
-        const val ALIAS = "app_security_handler_biometrics"
-        const val TRANSFORMATION = "AES/CBC/PKCS7Padding"
+    companion object {
+        private const val STORE = "AndroidKeyStore"
+        private const val ALIAS = "app_security_handler_biometrics"
+        private const val TRANSFORMATION = "AES/CBC/PKCS7Padding"
+
+        /**
+         * Android can say that the key was destroyed when it is read, and not only when it
+         * is used. It throws the same exception when the key store fails, which says nothing
+         * about the biometrics. Only the message and the missing cause tell them apart.
+         */
+        fun isInvalidated(error: UnrecoverableKeyException): Boolean =
+            error.cause == null && error.message in INVALIDATED_MESSAGES
+
+        private val INVALIDATED_MESSAGES =
+            setOf("User changed or deleted their auth credentials", "Key permanently invalidated")
     }
 }

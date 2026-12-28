@@ -415,7 +415,7 @@ the screen and tap for the user. Some people need such an app, so do not lock be
 
 A fingerprint or face was added (`changed`) or all were removed (`removed`) since the first check.
 It stays `detected` until you call `trustCurrentDevice()`. `unknown` with `noBiometrics` when none
-is enrolled.
+is enrolled, and with `error:<name>` when the key store of Android fails.
 
 ### `outdatedSystem`
 

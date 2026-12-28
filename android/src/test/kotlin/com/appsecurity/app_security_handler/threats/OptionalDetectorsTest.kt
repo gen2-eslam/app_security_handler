@@ -2,6 +2,7 @@ package com.appsecurity.app_security_handler.threats
 
 import com.appsecurity.app_security_handler.detectors.DetectionState
 import java.io.File
+import java.security.UnrecoverableKeyException
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -120,6 +121,22 @@ internal class OptionalDetectorsTest {
             resultOf(emptyList()),
             check(other, mapOf("androidStores" to listOf("my.store"))),
         )
+    }
+
+    @Test
+    fun `a key store that fails does not mean that the biometrics changed`() {
+        fun isInvalidated(
+            message: String?,
+            cause: Throwable? = null,
+        ) = SystemBiometricKey.isInvalidated(
+            UnrecoverableKeyException(message).apply { if (cause != null) initCause(cause) },
+        )
+        // The messages of Android 11 to 13.
+        assertTrue(isInvalidated("User changed or deleted their auth credentials"))
+        assertTrue(isInvalidated("Key permanently invalidated"))
+        assertFalse(isInvalidated("Failed to obtain information about key", Exception("busy")))
+        assertFalse(isInvalidated("Key algorithm unknown"))
+        assertFalse(isInvalidated(null))
     }
 
     private class FakeKey : BiometricKey {
