@@ -11,11 +11,12 @@ import java.security.MessageDigest
  * Compares the package name and signing certificate with the expected ones.
  *
  * [readFileHashes] reads the certificate from the APK itself, because a changed
- * copy of the app can make Android's answer look right.
+ * copy of the app can make Android's answer look right. It has null for a file that
+ * cannot be read.
  */
 internal class AppIntegrityDetector(
     private val packageName: String,
-    private val readFileHashes: () -> Set<String> = { emptySet() },
+    private val readFileHashes: () -> Set<String?>,
     private val readCertificateHashes: () -> Set<String>,
 ) : ConfigurableThreatDetector {
     override val id = "appIntegrity"
@@ -27,20 +28,21 @@ internal class AppIntegrityDetector(
         if (expectedPackage == null && expectedHashes.isEmpty()) return unknown("notConfigured")
 
         val hashes = if (expectedHashes.isEmpty()) emptySet() else readCertificateHashes()
+        val fileHashes = if (expectedHashes.isEmpty()) emptySet() else readFileHashes()
         val findings =
             buildList {
                 if (expectedPackage != null && expectedPackage != packageName) {
                     add("package:$packageName")
                 }
                 hashes.filter { it !in expectedHashes }.forEach { add("certificate:$it") }
-                if (expectedHashes.isNotEmpty()) {
-                    readFileHashes().filter { it !in expectedHashes }.forEach { add("apk:$it") }
-                }
+                fileHashes.filterNotNull().filter { it !in expectedHashes }.forEach { add("apk:$it") }
             }
-        return if (findings.isEmpty() && expectedHashes.isNotEmpty() && hashes.isEmpty()) {
-            unknown()
-        } else {
-            resultOf(findings)
+        return when {
+            findings.isNotEmpty() || expectedHashes.isEmpty() -> resultOf(findings)
+            hashes.isEmpty() -> unknown()
+            // Android's answer alone is not enough.
+            fileHashes.isEmpty() || null in fileHashes -> unknown("noApkCertificate")
+            else -> resultOf(emptyList())
         }
     }
 
@@ -62,15 +64,17 @@ internal class AppIntegrityDetector(
             }.toSet()
         }
 
-        /** The hashes of the APK files that this process runs. */
+        /** The hashes of the APK files that this process runs, and null for an unreadable one. */
         fun fileHashes(
             probe: DeviceProbe,
             sourcePath: String,
             packageName: String,
-        ): Set<String> {
+        ): Set<String?> {
             val signature = ApkSignature(probe, Build.VERSION.SDK_INT)
             return apkPaths(probe.lines("/proc/self/maps").orEmpty(), sourcePath, packageName)
-                .flatMap(signature::certificates).map(::hash).toSet()
+                .flatMap { path ->
+                    signature.certificates(path).map(::hash).ifEmpty { listOf(null) }
+                }.toSet()
         }
 
         /** Not only [sourcePath], because a hook can change that too. */

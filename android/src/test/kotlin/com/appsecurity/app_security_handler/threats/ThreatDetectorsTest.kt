@@ -507,7 +507,7 @@ internal class ThreatDetectorsTest {
         fun check(
             config: Map<String, Any>,
             hashes: Set<String> = setOf("good"),
-            fileHashes: Set<String> = setOf("good"),
+            fileHashes: Set<String?> = setOf("good"),
         ) = AppIntegrityDetector("com.app", { fileHashes }) { hashes }.check(config)
         val expected =
             mapOf("androidPackageName" to "com.app", "androidCertificateHashes" to listOf("good"))
@@ -515,7 +515,15 @@ internal class ThreatDetectorsTest {
         assertEquals(detected("certificate:bad"), check(expected, setOf("bad")))
         assertEquals(detected("certificate:bad"), check(expected, setOf("good", "bad")))
         assertEquals(detected("apk:bad"), check(expected, fileHashes = setOf("bad")))
-        assertEquals(clean, check(expected, fileHashes = emptySet()))
+        for (unreadable in listOf(emptySet(), setOf(null), setOf("good", null))) {
+            assertEquals(unknown("noApkCertificate"), check(expected, fileHashes = unreadable))
+        }
+        assertEquals(detected("apk:bad"), check(expected, fileHashes = setOf("bad", null)))
+        // Without a hash to compare with, the file does not matter.
+        assertEquals(
+            clean,
+            check(mapOf("androidPackageName" to "com.app"), fileHashes = setOf(null)),
+        )
         assertEquals(UNKNOWN, check(expected, emptySet()).state)
         assertEquals(detected("package:com.app"), check(expected + ("androidPackageName" to "com.b")))
         assertEquals(UNKNOWN, check(emptyMap()).state)
