@@ -237,7 +237,8 @@ The device is rooted or jailbroken.
 | `mount:/usr/lib` | iOS | Something is mounted over the libraries of iOS |
 
 `unknown` with `simulator` in the iOS Simulator, and with `mac` for an iOS app on a Mac. On Android,
-`unknown` with `noMounts` if the app cannot read what is mounted, which every app normally can.
+`unknown` with `noMounts` if the app cannot read what is mounted, which every app normally can. iOS
+also gives `noMounts` in that case.
 
 ### `hooks`
 
@@ -400,8 +401,8 @@ and checks the signature up to Google.
 | `softwareAttestation` | `unknown` | The statement did not come from secure hardware |
 | `untrustedRoot`, `wrongChallenge` | `unknown` | The statement cannot be trusted |
 | `wrongApp` | `unknown` | The statement was made for another app |
-| `noRevocationList` | `unknown` | The list could not be downloaded. Your app needs `INTERNET` |
 | `expiredCertificate` | `unknown` | A certificate of the key is out of date. The clock of the device can be wrong |
+| `noRevocationList` | `unknown` | The list could not be downloaded. Your app needs `INTERNET` |
 
 It downloads Google's public list at most once a day. Nothing about the user or the device is in
 the request.

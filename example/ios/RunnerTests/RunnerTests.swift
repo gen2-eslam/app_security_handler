@@ -209,12 +209,13 @@ final class ThreatDetectorTests: XCTestCase {
   private func probe(
     files: Set<String> = [], libraries: [String] = ["/usr/lib/libSystem.B.dylib"],
     writable: Bool = false, port: UInt16? = nil, hidden: Set<String> = [],
-    threads: [String] = ["com.apple.uikit.eventfetch-thread"], covered: Bool = false
+    threads: [String] = ["com.apple.uikit.eventfetch-thread"], covered: Bool? = false,
+    writableSystem: Bool? = false
   ) -> ProcessProbe {
     ProcessProbe(
       exists: { files.contains($0) },
       existsInLibrary: { files.contains($0) && !hidden.contains($0) }, loadedLibraries: { libraries },
-      hiddenLibraries: { [] }, threadNames: { threads }, isSystemWritable: { false },
+      hiddenLibraries: { [] }, threadNames: { threads }, isSystemWritable: { writableSystem },
       isLibraryFolderCovered: { covered }, modifiedCode: { [] }, changedFunctions: { [] }, canWriteOutsideSandbox: { writable },
       isLocalPortOpen: { $0 == port })
   }
@@ -238,6 +239,11 @@ final class ThreatDetectorTests: XCTestCase {
       ).details, ["library:.jbroot"])
     XCTAssertEqual(check(probe(writable: true)).details, ["sandbox"])
     XCTAssertEqual(check(probe(covered: true)).details, ["mount:/usr/lib"])
+    XCTAssertEqual(check(probe(writableSystem: true)).details, ["volume:writable"])
+    for unread in [probe(covered: nil), probe(writableSystem: nil)] {
+      XCTAssertEqual(check(unread), DetectionResult(state: .unknown, details: ["noMounts"]))
+    }
+    XCTAssertEqual(check(probe(files: ["/var/jb"], covered: nil)).details, ["file:/var/jb"])
     XCTAssertEqual(JailbreakDetector(onSimulator: true).check().state, .unknown)
     // Every Mac has this file.
     XCTAssertEqual(
@@ -318,8 +324,8 @@ final class ThreatDetectorTests: XCTestCase {
   func testReadsTheRealProcess() {
     let probe = ProcessProbe()
     XCTAssertEqual(probe.hiddenLibraries(), [])
-    XCTAssertFalse(probe.isSystemWritable())
-    XCTAssertFalse(probe.isLibraryFolderCovered())
+    XCTAssertEqual(probe.isSystemWritable(), false)
+    XCTAssertEqual(probe.isLibraryFolderCovered(), false)
     let done = expectation(description: "read the names")
     Thread.detachNewThread {
       pthread_setname_np("gum-js-loop")

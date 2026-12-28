@@ -40,12 +40,16 @@ final class JailbreakDetector: ThreatDetector {
       (probe.existsInLibrary($0) ? "file:" : "hidden:") + $0
     }
     if probe.canWriteOutsideSandbox() { findings.append("sandbox") }
-    if probe.isSystemWritable() { findings.append("volume:writable") }
-    if probe.isLibraryFolderCovered() { findings.append("mount:/usr/lib") }
+    let isWritable = probe.isSystemWritable()
+    let isCovered = probe.isLibraryFolderCovered()
+    if isWritable == true { findings.append("volume:writable") }
+    if isCovered == true { findings.append("mount:/usr/lib") }
     let libraries = probe.loadedLibraries()
     findings += Self.libraryFolders.filter { folder in
       libraries.contains { $0.contains(folder.path) }
     }.map { "library:\($0.name)" }
+    // Half of the check is not a good answer.
+    if findings.isEmpty && (isWritable == nil || isCovered == nil) { return .unknown("noMounts") }
     return DetectionResult(findings: findings)
   }
 }

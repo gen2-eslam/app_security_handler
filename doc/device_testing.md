@@ -85,7 +85,7 @@ On each device:
 
 | Check | Android (`adb install`) | iOS (TestFlight) |
 |---|---|---|
-| `root` | `notDetected` | `notDetected` |
+| `root` | `notDetected` and not `noMounts` | `notDetected` and not `noMounts` |
 | `hooks` | `notDetected` | `notDetected` |
 | `debugger` | `notDetected` | `notDetected` |
 | `emulator` | `notDetected` | `notDetected` |
