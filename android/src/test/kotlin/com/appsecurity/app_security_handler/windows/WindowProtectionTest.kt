@@ -2,7 +2,10 @@ package com.appsecurity.app_security_handler.windows
 
 import android.app.Activity
 import android.view.View
+import android.view.ViewGroup
 import android.view.Window
+import android.view.accessibility.AccessibilityEvent
+import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyBoolean
 import org.mockito.ArgumentMatchers.anyInt
@@ -83,6 +86,23 @@ internal class WindowProtectionTest {
         val new = ScreenControlBlocker(sdkInt = 34).apply { setActivity(activity) }
         assertTrue(new.setEnabled(true))
         verify(view).setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
+    }
+
+    @Test
+    fun `events do not carry the content past the block`() {
+        ScreenControlBlocker(sdkInt = 33).apply { setActivity(activity) }.setEnabled(true)
+        val captor = ArgumentCaptor.forClass(View.AccessibilityDelegate::class.java)
+        verify(view).accessibilityDelegate = captor.capture()
+        val delegate = captor.value
+        val event = mock(AccessibilityEvent::class.java)
+        assertFalse(
+            delegate.onRequestSendAccessibilityEvent(mock(ViewGroup::class.java), view, event),
+        )
+        assertTrue(delegate.dispatchPopulateAccessibilityEvent(view, event))
+        // The stubs of these tests also answer false, so look for the method itself.
+        assertTrue(
+            delegate.javaClass.declaredMethods.any { it.name == "onRequestSendAccessibilityEvent" },
+        )
     }
 
     @Test

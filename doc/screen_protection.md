@@ -174,7 +174,8 @@ await security.setNativeWindowProtection(enabled: true);
 ```
 
 `setScreenControlBlocking` also hides the app from TalkBack before Android 14, so
-turn it off when the user leaves the screen.
+turn it off when the user leaves the screen. There it also keeps back the events in which Flutter
+tells the services what the user types.
 
 `setObscuredTouchBlocking` ignores a touch that passes through a window of another app. A
 screen filter app can then make your app stop answering, so use it only on sensitive

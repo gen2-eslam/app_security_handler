@@ -4,6 +4,8 @@ import android.annotation.TargetApi
 import android.app.Activity
 import android.os.Build
 import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
 
@@ -162,8 +164,21 @@ internal class RecentsBlocker(
     ) = activity.setRecentsScreenshotEnabled(enabled)
 }
 
-/** Describes a view as one node without text or children. */
+/** Describes a view as one node without text or children, and keeps their events back. */
 private class EmptyWindow : View.AccessibilityDelegate() {
+    // Flutter sends what the user types in an event, which needs no node.
+    override fun onRequestSendAccessibilityEvent(
+        host: ViewGroup,
+        child: View,
+        event: AccessibilityEvent,
+    ): Boolean = false
+
+    // Otherwise the event of a new window lists the text of its views.
+    override fun dispatchPopulateAccessibilityEvent(
+        host: View,
+        event: AccessibilityEvent,
+    ): Boolean = true
+
     override fun getAccessibilityNodeProvider(host: View): AccessibilityNodeProvider =
         object : AccessibilityNodeProvider() {
             @Suppress("DEPRECATION")
