@@ -306,6 +306,9 @@ them. Without them it is `unknown` with `notConfigured`, and debug builds say so
 | `team:<id>` | iOS | Another team |
 | `signature:<id>` | iOS | Another team in the signature of the app |
 
+On Android it is `unknown` with `noApkCertificate` if the app cannot read the certificate from the APK
+file, because the answer of Android alone can be changed.
+
 If you see `certificate:` in your own app from Google Play, you probably used the hash of your
 upload key.
 
