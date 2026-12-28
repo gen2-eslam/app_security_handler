@@ -367,9 +367,20 @@ void main() {
       {'keyId': 'k', 'accepted': false},
       {'keyId': 'k', 'accepted': false},
     ]);
+    // The server has the key, but cannot judge the app now.
+    for (final genuine in [null, false]) {
+      configure(
+        (_) => ServerVerdict(isAppGenuine: genuine, isAppAttestKeySaved: true),
+      );
+      await handler.checkThreat(SecurityThreat.appIntegrity);
+    }
+    expect(accepted.skip(3), [
+      {'keyId': 'k', 'accepted': true},
+      {'keyId': 'k', 'accepted': false},
+    ]);
     configure((_) => throw Exception('offline'));
     await handler.checkThreat(SecurityThreat.appIntegrity);
-    expect(accepted, hasLength(3));
+    expect(accepted, hasLength(5));
     // App Attest says nothing about a jailbreak.
     final root = await handler.checkThreat(SecurityThreat.root);
     expect(root.state, ThreatState.detected);
@@ -379,7 +390,9 @@ void main() {
     final verdict = ServerVerdict.fromJson({
       'isAppGenuine': true,
       'isDeviceGenuine': false,
+      'isAppAttestKeySaved': true,
     });
+    expect(verdict.isAppAttestKeySaved, isTrue);
     expect(verdict.isAppGenuine, isTrue);
     expect(verdict.isDeviceGenuine, isFalse);
     expect(verdict.isFromStore, isNull);

@@ -177,7 +177,7 @@ without `androidCloudProjectNumber`.
 |---|---|
 | `IntegrityProof` | `type`, `challenge`, `token`, `keyId`, `keyAttestation`, `toJson()` |
 | `IntegrityProofType` | `playIntegrity`, `appAttestKey`, `appAttestAssertion` |
-| `ServerVerdict` | `isAppGenuine`, `isDeviceGenuine`, `isFromStore`, `isBootGenuine`, `ServerVerdict.fromJson()` |
+| `ServerVerdict` | `isAppGenuine`, `isDeviceGenuine`, `isFromStore`, `isBootGenuine`, `isAppAttestKeySaved`, `ServerVerdict.fromJson()` |
 | `SecurityReporter` | See [its options](server.md#options-of-securityreporter) |
 | `SecurityReport` | `id`, `time`, `name`, `state`, `details`, `toJson()` |
 

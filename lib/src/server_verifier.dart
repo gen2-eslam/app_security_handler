@@ -82,7 +82,7 @@ class ServerVerifier {
     if (keyId != null) {
       await _platform.setAppAttestKeyAccepted(
         keyId,
-        accepted: verdict.isAppGenuine ?? false,
+        accepted: verdict.isAppGenuine ?? verdict.isAppAttestKeySaved ?? false,
       );
     }
     final answer = _Answer(verdict, provesBootloader: result.provesBootloader);

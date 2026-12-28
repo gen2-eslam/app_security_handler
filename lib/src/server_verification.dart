@@ -81,6 +81,7 @@ class ServerVerdict {
     this.isDeviceGenuine,
     this.isFromStore,
     this.isBootGenuine,
+    this.isAppAttestKeySaved,
   });
 
   /// Reads the names of the fields from JSON. A missing one is null.
@@ -91,10 +92,12 @@ class ServerVerdict {
     isDeviceGenuine: json['isDeviceGenuine'] as bool?,
     isFromStore: json['isFromStore'] as bool?,
     isBootGenuine: json['isBootGenuine'] as bool?,
+    isAppAttestKeySaved: json['isAppAttestKeySaved'] as bool?,
   );
 
   /// Decides `appIntegrity`. On iOS, anything but true also makes the next
-  /// check register a new App Attest key.
+  /// check register a new App Attest key. The exception is null together with
+  /// [isAppAttestKeySaved].
   final bool? isAppGenuine;
 
   /// Decides `root`, `bootloader` and `emulator` together, because Google does
@@ -108,6 +111,11 @@ class ServerVerdict {
   /// Decides `bootloader` alone: whether the key attestation says that the
   /// bootloader is locked and the system is the maker's.
   final bool? isBootGenuine;
+
+  /// Only for iOS, and only counts while [isAppGenuine] is null. True means that
+  /// your server has the key and only cannot judge the app now, so the app goes on
+  /// with that key. Apple counts the keys of a device, and many look like fraud.
+  final bool? isAppAttestKeySaved;
 
   /// Decides `unofficialStore`.
   final bool? isFromStore;

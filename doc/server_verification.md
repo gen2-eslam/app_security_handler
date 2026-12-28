@@ -217,3 +217,7 @@ app for that alone.
 Return `{ "isAppGenuine": true }` if all is well, and `false` if not. If you do not
 have the key, return `{}`: the local check decides this time, and the app registers a
 new key on the next check.
+
+If you have the key but cannot judge the app now, for example because your database failed, return
+`{ "isAppAttestKeySaved": true }`, or throw in `verify`. The app then keeps its key. Apple counts the
+keys of each device, and an honest one with many looks suspicious.
