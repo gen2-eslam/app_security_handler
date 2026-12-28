@@ -401,6 +401,7 @@ and checks the signature up to Google.
 | `untrustedRoot`, `wrongChallenge` | `unknown` | The statement cannot be trusted |
 | `wrongApp` | `unknown` | The statement was made for another app |
 | `noRevocationList` | `unknown` | The list could not be downloaded. Your app needs `INTERNET` |
+| `expiredCertificate` | `unknown` | A certificate of the key is out of date. The clock of the device can be wrong |
 
 It downloads Google's public list at most once a day. Nothing about the user or the device is in
 the request.

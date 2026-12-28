@@ -6,7 +6,9 @@ import java.math.BigInteger
 import java.security.GeneralSecurityException
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
+import javax.security.auth.x500.X500Principal
 
 /**
  * Asks the secure hardware whether the bootloader is locked and Android was
@@ -33,7 +35,13 @@ internal class BootloaderDetector(
         val extension =
             chain.firstOrNull()?.getExtensionValue(KeyAttestation.OID)
                 ?: return unknown("notSupported")
-        return evaluate(KeyAttestation.parse(extension), challenge, packageName, isFromGoogle(chain)) {
+        return evaluate(
+            KeyAttestation.parse(extension),
+            challenge,
+            packageName,
+            isFromGoogle(chain),
+            isInDate(chain),
+        ) {
             isAnyRevoked(chain.map { it.serialNumber })
         }
     }
@@ -52,6 +60,26 @@ internal class BootloaderDetector(
         } catch (_: GeneralSecurityException) {
             false
         }
+
+    /**
+     * Follows Google's rules. Keys from the factory stay good after their date, but those
+     * that a device gets from Google later are short-lived on purpose.
+     */
+    private fun isInDate(chain: List<X509Certificate>): Boolean {
+        // The device itself chose the dates of the first one, and the last one is known.
+        val issued = chain.drop(1).dropLast(1)
+        return try {
+            issued.forEach { it.checkValidity() }
+            true
+        } catch (_: CertificateException) {
+            isFromFactory(issued.last())
+        }
+    }
+
+    /** Only these have a serial number in the name of the certificate below the root. */
+    private fun isFromFactory(certificate: X509Certificate): Boolean =
+        certificate.subjectX500Principal?.getName(X500Principal.RFC1779).orEmpty()
+            .split(',').any { "2.5.4.5" == it.substringBefore('=').trim().removePrefix("OID.") }
 
     companion object {
         /** SHA-256 of the public keys in https://android.googleapis.com/attestation/root. */
@@ -76,6 +104,7 @@ internal class BootloaderDetector(
             challenge: ByteArray,
             packageName: String,
             isFromGoogle: Boolean,
+            isInDate: Boolean,
             isRevoked: () -> Boolean?,
         ): DetectionResult {
             if (!attestation.isFromHardware) return unknown("softwareAttestation")
@@ -96,6 +125,7 @@ internal class BootloaderDetector(
                 !attestation.challenge.contentEquals(challenge) -> unknown("wrongChallenge")
                 isForAnotherApp(attestation.packages, packageName) -> unknown("wrongApp")
                 !isFromGoogle -> unknown("untrustedRoot")
+                !isInDate -> unknown("expiredCertificate")
                 // Asked last, because it can need a download.
                 else ->
                     when (isRevoked()) {

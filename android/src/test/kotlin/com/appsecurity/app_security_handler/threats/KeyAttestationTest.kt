@@ -8,7 +8,10 @@ import org.mockito.Mockito.`when`
 import java.math.BigInteger
 import java.security.MessageDigest
 import java.security.PublicKey
+import java.security.cert.CertificateException
+import java.security.cert.CertificateExpiredException
 import java.security.cert.X509Certificate
+import javax.security.auth.x500.X500Principal
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -99,8 +102,11 @@ internal class KeyAttestationTest {
         extension: ByteArray,
         isFromGoogle: Boolean = true,
         asked: ByteArray = challenge,
+        isInDate: Boolean = true,
         isRevoked: () -> Boolean? = { false },
-    ) = BootloaderDetector.evaluate(KeyAttestation.parse(extension), asked, "com.app", isFromGoogle, isRevoked)
+    ) = BootloaderDetector.evaluate(
+        KeyAttestation.parse(extension), asked, "com.app", isFromGoogle, isInDate, isRevoked,
+    )
 
     @Test
     fun `only a locked, verified and proven device is clean`() {
@@ -146,11 +152,14 @@ internal class KeyAttestationTest {
         evaluate(extension(level = 0), isRevoked = fail)
         evaluate(extension(), isFromGoogle = false, isRevoked = fail)
         evaluate(extension(), asked = ByteArray(32), isRevoked = fail)
+        evaluate(extension(), isInDate = false, isRevoked = fail)
     }
 
     private fun certificate(
         serial: Long,
         extension: ByteArray? = null,
+        dateError: CertificateException? = null,
+        subject: String? = null,
     ): X509Certificate {
         val key = mock(PublicKey::class.java)
         `when`(key.encoded).thenReturn(byteArrayOf(serial.toByte()))
@@ -158,19 +167,28 @@ internal class KeyAttestationTest {
             `when`(it.publicKey).thenReturn(key)
             `when`(it.serialNumber).thenReturn(BigInteger.valueOf(serial))
             `when`(it.getExtensionValue(KeyAttestation.OID)).thenReturn(extension)
+            if (dateError != null) `when`(it.checkValidity()).thenThrow(dateError)
+            if (subject != null) `when`(it.subjectX500Principal).thenReturn(X500Principal(subject))
         }
     }
 
     private fun check(
         revoked: Long? = null,
         middle: ByteArray? = null,
+        expired: Int? = null,
+        subject: String? = null,
     ): DetectionResult {
+        fun error(place: Int) = if (place == expired) CertificateExpiredException() else null
         val root =
             MessageDigest.getInstance("SHA-256").digest(byteArrayOf(3))
                 .joinToString("") { "%02x".format(it) }
         return BootloaderDetector(
             attest = {
-                listOf(certificate(1, extension(challenge = it)), certificate(2, middle), certificate(3))
+                listOf(
+                    certificate(1, extension(challenge = it), error(1)),
+                    certificate(2, middle, error(2), subject),
+                    certificate(3, dateError = error(3)),
+                )
             },
             isAnyRevoked = { serials -> serials.any { it.toLong() == revoked } },
             packageName = "com.app",
@@ -182,6 +200,20 @@ internal class KeyAttestationTest {
     fun `checks every certificate in the chain`() {
         assertEquals(DetectionState.INACTIVE, check().state)
         for (serial in 1L..3L) assertEquals(listOf("revokedKey"), check(revoked = serial).details)
+    }
+
+    @Test
+    fun `an expired certificate counts only from the factory`() {
+        val remote = "CN=Droid CA2, O=Google LLC"
+        assertEquals(unknown("expiredCertificate"), check(expired = 2, subject = remote))
+        assertEquals(unknown("expiredCertificate"), check(expired = 2))
+        for (factory in listOf("OID.2.5.4.5=f9200, OID.2.5.4.12=TEE", "OID.2.5.4.12=TEE, OID.2.5.4.5=f9")) {
+            assertEquals(DetectionState.INACTIVE, check(expired = 2, subject = factory).state)
+        }
+        // The device chose the dates of its own key, and the root is known.
+        for (place in listOf(1, 3)) {
+            assertEquals(DetectionState.INACTIVE, check(expired = place, subject = remote).state)
+        }
     }
 
     @Test

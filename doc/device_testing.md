@@ -90,8 +90,8 @@ On each device:
 | `debugger` | `notDetected` | `notDetected` |
 | `emulator` | `notDetected` | `notDetected` |
 | `secureHardwareMissing` | `notDetected` | `notDetected` |
-| `bootloader` | `notDetected`, and it needs a network | `unknown` |
-| `appIntegrity` | `notDetected` if you passed the hash | `notDetected` |
+| `bootloader` | `notDetected` and not `expiredCertificate`, and it needs a network | `unknown` |
+| `appIntegrity` | `notDetected` if you passed the hash, and not `noApkCertificate` | `notDetected` |
 | `unofficialStore` | `detected`, which is normal because it is not from the store | `notDetected` |
 | `adb` | `detected` if USB debugging is on | `unknown` |
 | `obfuscationIssues` | `notDetected` | `notDetected` |
