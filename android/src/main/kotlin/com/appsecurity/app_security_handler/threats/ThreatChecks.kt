@@ -38,8 +38,9 @@ internal class ThreatChecks(
                 is ConfigurableThreatDetector -> detector.check(config)
                 else -> detector.check()
             }
-        } catch (error: Exception) {
-            // A check that fails must not crash the app or look like a good answer.
+        } catch (error: Throwable) {
+            // A check that fails must not crash the app or look like a good answer. Also an
+            // Error, such as a missing native library.
             unknown("error:${error.javaClass.simpleName}")
         }
 

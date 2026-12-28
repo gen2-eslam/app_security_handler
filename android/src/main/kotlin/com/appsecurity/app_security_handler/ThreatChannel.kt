@@ -73,7 +73,8 @@ internal class ThreatChannel(
         try {
             val answer = work()
             mainHandler.post { result.success(answer) }
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
+            // Also an Error, which would close the app here.
             mainHandler.post { result.error("security_check_failed", error.message, null) }
         }
     }

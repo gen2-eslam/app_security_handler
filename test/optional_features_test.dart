@@ -15,12 +15,14 @@ void main() {
   late AppSecurityHandler handler;
   late List<MethodCall> calls;
   late Map<String, String> states;
+  late Set<String> stuck;
   late Object? Function(MethodCall call) answer;
 
   setUp(() {
     handler = AppSecurityHandler.withPlatform(MethodChannelSecurity());
     calls = [];
     states = {};
+    stuck = {};
     answer = (_) => true;
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
@@ -29,6 +31,7 @@ void main() {
       }
       if (call.method != 'checkThreat') return answer(call);
       final id = (call.arguments as Map)['id'];
+      if (stuck.contains(id)) return Completer<Object?>().future;
       return {'state': states[id] ?? 'inactive', 'details': <String>[]};
     });
   });
@@ -111,6 +114,40 @@ void main() {
       await expectRepeats();
       handler.configure(SecurityConfig());
       await expectRepeats();
+    });
+
+    testWidgets('goes on after an answer that never came', (tester) async {
+      final seen = <ThreatStatus>[];
+      stuck = {'hooks'};
+      final subscription = handler
+          .onThreat(SecurityThreat.hooks)
+          .listen(seen.add);
+      await tester.pump(const Duration(seconds: 29));
+      expect(seen, isEmpty);
+      await tester.pump(const Duration(seconds: 1));
+      expect(seen.single.state, ThreatState.unknown);
+      expect(seen.single.details, ['timeout']);
+
+      stuck = {};
+      states['hooks'] = 'active';
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pump();
+      expect(seen.last.state, ThreatState.detected);
+      unawaited(subscription.cancel());
+    });
+
+    testWidgets('a trusted time that never comes is unknown', (tester) async {
+      handler.configure(
+        SecurityConfig(trustedTime: () => Completer<DateTime>().future),
+      );
+      ThreatStatus? status;
+      unawaited(
+        handler
+            .checkThreat(SecurityThreat.timeSpoofing)
+            .then((value) => status = value),
+      );
+      await tester.pump(const Duration(seconds: 30));
+      expect(status?.details, ['timeout']);
     });
 
     testWidgets('never repeats when it is null', (tester) async {

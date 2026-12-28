@@ -695,8 +695,18 @@ internal class ThreatDetectorsTest {
 
                 override fun check(): DetectionResult = throw IllegalStateException()
             }
-        val checks = ThreatChecks(listOf(broken))
+        val missingLibrary =
+            object : ThreatDetector {
+                override val id = "missingLibrary"
+
+                override fun check(): DetectionResult = throw UnsatisfiedLinkError()
+            }
+        val checks = ThreatChecks(listOf(broken, missingLibrary))
         assertEquals(UNKNOWN, checks.check("broken", emptyMap<String, Any>()).state)
+        assertEquals(
+            unknown("error:UnsatisfiedLinkError"),
+            checks.check("missingLibrary", emptyMap<String, Any>()),
+        )
         assertEquals(UNKNOWN, checks.check("jailbreak", emptyMap<String, Any>()).state)
     }
 
@@ -712,7 +722,6 @@ internal class ThreatDetectorsTest {
             HookDetector(maps("$folder/libfrida-gadget.so")).check(),
         )
     }
-}
 
     @Test
     fun `the name of the app itself is not a hook`() {
@@ -749,3 +758,4 @@ internal class ThreatDetectorsTest {
         assertEquals(clean, check("libpineapple.so"))
         assertEquals(detected("library:libpine"), check("libpine.so"))
     }
+}

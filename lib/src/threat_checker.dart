@@ -14,6 +14,10 @@ class ThreatChecker {
   /// The Android side uses the same limit.
   static const _allowedOffset = Duration(minutes: 5);
 
+  /// Far longer than any check needs. An answer that never comes would stop the
+  /// repeats, and keep the app waiting.
+  static const _timeout = Duration(seconds: 30);
+
   final SecurityPlatform _platform;
   final _monitors = <SecurityThreat, StatusMonitor<ThreatStatus>>{};
   SecurityConfig _config = SecurityConfig();
@@ -94,7 +98,14 @@ class ThreatChecker {
     );
   }
 
-  Future<ThreatStatus> _checkLocally(SecurityThreat threat) async {
+  Future<ThreatStatus> _checkLocally(SecurityThreat threat) =>
+      _askLocally(threat).timeout(
+        _timeout,
+        onTimeout: () =>
+            const ThreatStatus(ThreatState.unknown, details: ['timeout']),
+      );
+
+  Future<ThreatStatus> _askLocally(SecurityThreat threat) async {
     warnIfNotConfigured(threat);
     if (threat == SecurityThreat.timeSpoofing) {
       final trustedTime = _config.trustedTime;

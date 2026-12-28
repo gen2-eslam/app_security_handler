@@ -16,6 +16,8 @@ Print `status.details` and look it up in [checks](checks.md#read-a-result). The 
 - `appIntegrity` or `outdatedSystem` did not get its values: `notConfigured`.
 - The platform does not have the check: `notSupported`.
 - `locationSpoofing` has no location permission: `noPermission`.
+- `bootloader` with `expiredCertificate`: the clock of the device can be wrong.
+- The check gave no answer for 30 seconds: `timeout`.
 - `bootloader` has no `INTERNET` permission or no network: `noRevocationList`.
 - `screenshot`, `screenRecording` and `ongoingCall` only work with streams: `onlyEvents`.
 
