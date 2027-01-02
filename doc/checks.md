@@ -19,6 +19,8 @@ Every check answers with a `ThreatStatus`:
 | `state` | `ThreatState` | `detected`, `notDetected` or `unknown` |
 | `details` | `List<String>` | What was found, or why the state is unknown |
 | `source` | `ThreatSource` | Who decided: `local`, `server` or `fallback` |
+| `fallbackReason` | `FallbackReason?` | Why the device answered: `unreachable`, `noVerdict` or `notJudged` |
+| `checkedAt` | `DateTime?` | When the check ended, or when your server gave its verdict |
 
 - **`unknown` is not safe.** The check could not run, or the platform does not have it.
 - **`notDetected` is not proof.** A tool that hides itself can cause it too.
@@ -42,6 +44,9 @@ counts. Without a finding, the check is `unknown` and not `notDetected`, because
 everything.
 
 ## Three ways to ask
+
+To start everything at once and get a callback for each threat, see
+[Start with callbacks](callbacks.md). These work with it or without it.
 
 ```dart
 final security = AppSecurityHandler.instance;
@@ -138,6 +143,83 @@ if (result.outcome == RiskOutcome.deny) return refuse();
   are one piece of evidence.
 - **There is no score.** A number would look exact, but nobody has measured how often each check is
   right on the phones of your users.
+
+### Require an answer
+
+Without more, a policy only looks at the results that you give it. To ask for evidence:
+
+| Option | Meaning |
+|---|---|
+| `required` | These need a clear answer. No result, `unknown`, not supported or a fallback is `missing` |
+| `requiredFromServer` | The same, and only your server counts |
+| `missing` | The outcome then, `verify` by default and never milder than `monitor` |
+| `maxAgeOf` | How old the answer of a check can be. Older ones are in `stale`, lead at least to `retry` and do not count for `required` |
+
+Not every check exists on both platforms, so give each platform its own `required`.
+
+### Policies to start from
+
+They are starting points and have not been measured. Change them with what you see in your reports.
+
+```dart
+// An app for everyone: record, and warn about what the user can change.
+const standard = RiskPolicy(
+  detected: {
+    SecurityThreat.hooks: RiskOutcome.warn,
+    SecurityThreat.passcodeNotSet: RiskOutcome.warn,
+  },
+);
+
+// A shop: a second step for the order, and nobody is refused by the device.
+const order = RiskPolicy(
+  detected: {
+    SecurityThreat.root: RiskOutcome.verify,
+    SecurityThreat.hooks: RiskOutcome.verify,
+    SecurityThreat.appIntegrity: RiskOutcome.deny,
+  },
+  unknown: {SecurityThreat.hooks: RiskOutcome.retry},
+);
+
+// A company app on managed devices. The company decides what is allowed.
+const company = RiskPolicy(
+  detected: {
+    SecurityThreat.root: RiskOutcome.deny,
+    SecurityThreat.hooks: RiskOutcome.deny,
+    SecurityThreat.appIntegrity: RiskOutcome.deny,
+    SecurityThreat.passcodeNotSet: RiskOutcome.deny,
+    SecurityThreat.outdatedSystem: RiskOutcome.deny,
+  },
+  required: {SecurityThreat.root, SecurityThreat.hooks},
+);
+
+// A new password, e-mail or phone number: who is it?
+const accountChange = RiskPolicy(
+  detected: {
+    SecurityThreat.hooks: RiskOutcome.deny,
+    SecurityThreat.root: RiskOutcome.verify,
+    SecurityThreat.biometricsChanged: RiskOutcome.verify,
+    SecurityThreat.deviceBinding: RiskOutcome.verify,
+    SecurityThreat.ongoingCall: RiskOutcome.warn,
+  },
+  required: {SecurityThreat.hooks},
+);
+
+// A payment on Android: only a fresh verdict of your server counts.
+const payment = RiskPolicy(
+  detected: {
+    SecurityThreat.root: RiskOutcome.deny,
+    SecurityThreat.hooks: RiskOutcome.deny,
+    SecurityThreat.appIntegrity: RiskOutcome.deny,
+    SecurityThreat.ongoingCall: RiskOutcome.warn,
+  },
+  requiredFromServer: {SecurityThreat.root, SecurityThreat.appIntegrity},
+  required: {SecurityThreat.hooks},
+  maxAgeOf: {SecurityThreat.root: Duration(minutes: 2)},
+);
+```
+
+A policy runs in the app, where it can be changed. For a payment, the server has to decide with
+[a proof of this request](server_verification.md#one-action).
 
 `signs` in the evidence, such as `root.file`, stay the same between versions, unlike `details`. They
 have no paths, names of apps or addresses.

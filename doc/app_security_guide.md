@@ -47,6 +47,8 @@ control**, and nobody has certified this package.
 | CODE-1 | 0041 | `outdatedSystem` |
 | AUTH, STORAGE | 0017, 0030 | `passcodeNotSet`, `copySensitive` |
 
+Who has to do what is in the [requirements mapping](evaluate/execution/04-owasp-mapping.md).
+
 OWASP still changes the numbers of the weaknesses, so look them up before you use them in a report.
 
 ## Packages that can help

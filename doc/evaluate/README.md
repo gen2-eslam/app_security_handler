@@ -22,6 +22,17 @@ This review proposes improvements to detection reliability, runtime protection, 
 
 Everything that is not in this table is still a proposal.
 
+## Status in 1.11.0
+
+What changed after 1.10.0. Start with the [evaluation](execution/05-final-evaluation.md):
+
+| File | Scope |
+|---|---|
+| [Findings](execution/02-security-findings.md) | What was fixed, what was reviewed and what is open |
+| [Test results](execution/03-test-results.md) | Automated tests, devices, performance and CI |
+| [Who has to do what](execution/04-owasp-mapping.md) | The OWASP MASVS, split between package, app, server and system |
+| [Evaluation](execution/05-final-evaluation.md) | The public API, each area, and whether it is ready |
+
 ## Reading order
 
 | File | Scope |

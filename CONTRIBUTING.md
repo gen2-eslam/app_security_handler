@@ -7,7 +7,8 @@ or code.
 
 Reports from real devices are what the project needs most.
 
-1. Run the example as in [example/README.md](example/README.md), as a release build.
+1. Run `lib/all_checks.dart` of the example as in [example/README.md](example/README.md), as a
+   release build.
 2. Compare the results with what you know about the device. On an honest device, `root`, `hooks`,
    `debugger`, `emulator` and `appIntegrity` must never be `detected`.
 3. Open an [issue](https://github.com/gen2-eslam/app_security_handler/issues) with:
@@ -69,6 +70,8 @@ flutter test
 ```bash
 cd example && flutter build apk --debug && cd android && ./gradlew :app_security_handler:testDebugUnitTest
 ```
+
+The same checks and some more run for each pull request, see `.github/workflows/ci.yml`.
 
 The tests of the iOS part are in `example/ios/RunnerTests`. First let Flutter write its settings
 for iOS, again after each `flutter pub get`:

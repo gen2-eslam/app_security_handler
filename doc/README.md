@@ -3,6 +3,7 @@
 | Read | To |
 |---|---|
 | [Getting started](getting_started.md) | Install the package, describe your app and add the first protections |
+| [Start with callbacks](callbacks.md) | Start everything with one call, and find the callback of each threat |
 | [Checks](checks.md) | See all 29 checks, choose what runs and read the results |
 | [Screen protection](screen_protection.md) | Stop screenshots, recordings, overlays and other keyboards |
 | [Certificate pinning](certificate_pinning.md) | Refuse a server that is not yours |

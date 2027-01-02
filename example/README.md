@@ -1,25 +1,30 @@
 # Example
 
-Two apps that show how to use `app_security_handler`.
+Three apps that show how to use `app_security_handler`.
 
 | File | What it is |
 |---|---|
-| [lib/main.dart](lib/main.dart) | A page with every check and every protection. Use it to test a device |
+| [lib/main.dart](lib/main.dart) | The smallest setup: `initialize` with callbacks, and a page with the status. Start here |
 | [lib/secure_app.dart](lib/secure_app.dart) | A small payment app that uses the package from start to end. Copy from this one |
+| [lib/all_checks.dart](lib/all_checks.dart) | A page with every check and every protection. Use it to test a device |
 
 You need Flutter 3.47.6 or later, and Android 11 or iOS 18.
+
+```bash
+cd example && flutter run
+```
 
 ## Every check on one page
 
 ```bash
-cd example && flutter run
+cd example && flutter run -t lib/all_checks.dart
 ```
 
 To test a device, use a release build, because a debug build is always reported by `debugger` and
 `obfuscationIssues`:
 
 ```bash
-cd example && flutter run --release --obfuscate --split-debug-info=build/symbols
+cd example && flutter run --release -t lib/all_checks.dart --obfuscate --split-debug-info=build/symbols
 ```
 
 This page runs all checks, also those that are off by default, and repeats them every 10 seconds.
@@ -43,11 +48,11 @@ keytool -exportcert -alias androiddebugkey -keystore ~/.android/debug.keystore -
 and pass it to the build:
 
 ```bash
-cd example && flutter run --dart-define=ANDROID_CERT_HASHES=<hash>
+cd example && flutter run -t lib/all_checks.dart --dart-define=ANDROID_CERT_HASHES=<hash>
 ```
 
 On an iPhone, choose your own team in Xcode and pass it with `--dart-define=IOS_TEAM_ID=<team>`. If
-you change the bundle ID, change it in `lib/main.dart` too.
+you change the bundle ID, change it in `lib/all_checks.dart` too.
 
 ## The payment app
 

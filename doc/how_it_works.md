@@ -41,6 +41,28 @@
 | App switcher | Android 13+ | `Activity.setRecentsScreenshotEnabled` |
 | App switcher | iOS | A black `UIWindow` while the scene is not active |
 
+## One engine
+
+```
+SecurityCallbacks ─┐
+onSecurityEvent ───┤
+onThreat ──────────┼─> one StatusMonitor per threat ─> server verdict, or the native check
+SecurityGate ──────┤
+SecurityReporter ──┘
+```
+
+Each threat has one monitor, which starts with the first listener and stops with the last. It repeats
+the check, joins calls that overlap, and drops an answer that belongs to an older configuration.
+`SecurityMonitoring`, behind `initialize`, is one more listener: it only remembers the last state of
+each threat to tell `detected` from `updated` and `resolved`. `checkThreat` and `checkAllThreats` ask
+directly, because their answer has to be fresh. `RiskPolicy` calculates and asks nothing.
+
+| Who decides | What |
+|---|---|
+| The device | The local checks. Someone who controls it can change them |
+| Your server | The verdict on a proof by Google or Apple, and every request |
+| Your app | What a result leads to. The package locks nothing without `SecurityGate` |
+
 ## When a part of a check cannot run
 
 A check on Android asks each of its sources by itself. A finding of one source counts, whatever

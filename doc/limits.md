@@ -7,6 +7,11 @@ What the package cannot see or do, and what can cause a false alarm.
 Treat the result as a risk signal, not proof. Log it on your server with other
 signals instead of blocking the user on it alone.
 
+- Callbacks, `RiskPolicy` and `SecurityGate` run in the app. A changed app can skip them.
+- A `SecurityUpdate` tells when something changed. Before a sensitive action, ask again.
+- `ContinuousVerification` uses timers, which stop while the system suspends the app. It asks again
+  when the app returns.
+- The time in `checkedAt` comes from the device's clock. Your server has to use its own.
 - A VPN on the router cannot be seen from the device.
 - On Android, a VPN that the user set to exclude your app is not reported.
 - On iOS, `__SCOPED__` is not documented by Apple and may change.

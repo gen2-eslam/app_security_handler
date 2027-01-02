@@ -26,6 +26,15 @@ Print `status.details` and look it up in [checks](checks.md#read-a-result). The 
   `libapp_security_handler.so`. Look for it in `lib/` of your APK, for each ABI that you ship.
 - `screenshot`, `screenRecording` and `ongoingCall` only work with streams: `onlyEvents`.
 
+## A callback is never called
+
+- Look at `SecurityInitialization.problems`. With `threats` in the config, only these checks run.
+- iOS uses `onJailbreakDetected` and `onSimulatorDetected`, and Android `onRootDetected` and
+  `onEmulatorDetected`.
+- The platform does not have the check: `onUnsupported` is called.
+- The threat was there before. It is reported again after it was resolved, or after `initialize`.
+- `onMalwareDetected` needs `malwareRules`, and is only called if an app was found.
+
 ## My own app is reported
 
 | Check | Usual reason |
@@ -52,6 +61,8 @@ Print `status.details` and look it up in [checks](checks.md#read-a-result). The 
 - A threat in `required` has no clear answer. With `serverVerification`, that is also so if your
   server could not be reached: see `onFailure`. Look at `progress.unavailable`, and show a button for
   `progress.retry`.
+- The server answers, but leaves out the field for a required threat. See `decides` in
+  [server verification](server_verification.md).
 - The time is over but `builder` still shows the loading page. When `retry` is not null, the checks
   have ended.
 

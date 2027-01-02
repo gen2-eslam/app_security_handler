@@ -46,7 +46,7 @@ Always build in release mode with obfuscated names. A debug build always shows `
 `obfuscationIssues`.
 
 ```bash
-cd example && flutter build apk --release --obfuscate --split-debug-info=build/symbols --build-name=1.0.0 --build-number=1
+cd example && flutter build apk --release -t lib/all_checks.dart --obfuscate --split-debug-info=build/symbols --build-name=1.0.0 --build-number=1
 ```
 
 For `appIntegrity` to work on Android, add `--dart-define=ANDROID_CERT_HASHES=<hash>` to the build
@@ -60,7 +60,7 @@ keytool -exportcert -alias androiddebugkey -keystore ~/.android/debug.keystore -
 For the Google Play version, use the hash of Play App Signing from the Play Console, as in
 [getting_started.md](getting_started.md#where-to-find-the-values).
 
-On iOS, the bundle ID and the team ID are in `example/lib/main.dart`, the same as in the Xcode
+On iOS, the bundle ID and the team ID are in `example/lib/all_checks.dart`, the same as in the Xcode
 project. If you change the team, add `--dart-define=IOS_TEAM_ID=<team>`. If you change the bundle ID
 or the package name, change it there too, or you will see `appIntegrity: detected`.
 
@@ -121,7 +121,7 @@ and encryption.
 2. Build the file:
 
    ```bash
-   cd example && flutter build ipa --release --obfuscate --split-debug-info=build/symbols --build-name=1.0.0 --build-number=1
+   cd example && flutter build ipa --release -t lib/all_checks.dart --obfuscate --split-debug-info=build/symbols --build-name=1.0.0 --build-number=1
    ```
 
 3. Upload `example/build/ios/ipa/*.ipa` with Apple's Transporter app. Raise `build-number` for each
@@ -155,7 +155,7 @@ blocking anyone.
 1. Build the file:
 
    ```bash
-   cd example && flutter build appbundle --release --obfuscate --split-debug-info=build/symbols --build-name=1.0.0 --build-number=1
+   cd example && flutter build appbundle --release -t lib/all_checks.dart --obfuscate --split-debug-info=build/symbols --build-name=1.0.0 --build-number=1
    ```
 
 2. Upload it to Internal testing in the Play Console, and install it from Google Play on an honest
