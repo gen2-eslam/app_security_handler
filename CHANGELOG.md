@@ -1,8 +1,76 @@
-## Unreleased
+## 1.10.0
 
-* Documentation: the example for Play Integrity no longer reports honest players on Google Play
+New features and fixes, and nothing to change in your code. Nothing new is on by default, and no
+existing setting changes its default.
+
+New, all optional:
+
+* `SecurityGate.verification` shows your own screen until the first checks finish. Without it, the
+  app is visible at once, as before. A threat in `required` that your server decides needs its
+  answer, and not only one of the device.
+* `RiskPolicy` turns the results into one outcome, such as `warn` or `deny`. It only calculates.
+* `proveRequest` binds a proof from Google or Apple to one request, such as a payment.
+* Android: `trustedAndroidBootKeys` accepts other systems, such as GrapheneOS, in `bootloader`, and
+  `acceptCustomAndroidSystem` accepts test keys and a debuggable build in `root`.
+* `SecurityReport.source` tells your server who decided. It is only in the JSON if that was not the
+  device alone.
+* Android: `trustedKeyboards`, `trustedAccessibilityApps` and `allowedPackages` can have the hash of an
+  app's certificate, as `package:hash`. Another app with the same name is then not accepted.
+* iOS: `insecureSettings` reports `tls:<domain>` if TLS 1.0 or 1.1 is allowed.
+* `tool/check_release.dart` builds an APK and fails if it is in testing mode, debuggable or signed
+  with the wrong key.
+
+No good answer without a full check:
+
+* If a part of `root`, `hooks`, `emulator` or `appIntegrity` on Android fails, a finding of the other
+  parts still counts. Without one, the check is `unknown` and no longer `notDetected`.
+* Android: `hooks` is `unknown` with `noCodeCheck` or `noMemoryMap`, and `debugger` with `noThreads`
+  or `noStatus`, if they could not look.
+* Android: `root`, `debugger`, `emulator` and `appIntegrity` are `unknown` with `noNativeCode` if Android
+  cannot load the C++ library of the package and they found nothing. They read through Java then.
+* Android: `hooks` is `unknown` with `uncheckedCode:<library>` if important code, such as `libc.so`, could
+  not be compared. Before, one page of any library was enough.
+* Android: `unsecureWifi` is `unknown` with `noNetworkDetails` if Android does not describe the network.
+* iOS: `hooks` and `debugger` are `unknown` if the system does not give its lists or its status.
+* `obfuscationIssues` is `unknown` if the check on the device failed.
+* `checkVpn`, `checkPasscode` and `checkDevMode` are `unknown` with `timeout` after 30 seconds.
+
+Fixed:
+
+* iOS: `hooks` did not see changed code next to code that was not changed.
+* Android: `mount:writable` no longer comes from a system folder on a read-only file system.
+* Android: an app that ADB installed in the name of a store counted as one from that store, in
+  `unofficialStore`, `untrustedKeyboard`, `untrustedAccessibility` and `scanForMalware`.
+* Android: `insecureSettings` also reports an exported part whose permission every app gets.
+* Android: `hooks` also watches the methods of this package, and its library no longer exports its
+  functions by name.
+* Android: apps on an SD card that is part of the storage count as apps.
+* A late answer of your server could make the app forget a good App Attest key.
+* `reuseFor` also counts the time that the phone sleeps.
+* The repeats while the app is open no longer ask your server each time. They use its last verdict or
+  check on the device, and ask again only when a good verdict is older than an hour.
+* `copySensitive` clears an earlier secret also if copying the new one fails.
+* A `send` of `SecurityReporter` that never ends no longer stops all later reports: see `sendTimeout`.
+* `pinnedHttpClient` refuses a host with `*`, which never matched anything.
+* A pin in the URL form of base64 was accepted, but never matched, so every request failed.
+* A certificate that cannot be read closes the connection with a `CertificatePinningException`.
+* An answer of your server without any verdict is now `ThreatSource.fallback` and no longer `local`,
+  so `RiskPolicy.fallback` applies to it. One that leaves out only some fields is as before.
+* A bad verdict of your server stays until it gives another one. Before, blocking the network and
+  opening the app again replaced it with the answer of the device.
+* An answer of a native check that is not a map is `unknown`, and no longer stops `checkAllThreats`.
+* iOS: the privacy manifest is now a part of the built app.
+* Android: `root` knows two more root apps, SukiSU and ReSukiSU.
+* Android: `hooks` is faster in release builds. It finds the same.
+* `onFailure` gets Google's error code for Play Integrity.
+
+Documentation:
+
+* The example for Play Integrity no longer reports honest players on Google Play
   Games on PC as `root` and `bootloader`. If you copied it to your server, update it there.
-* Documentation: what to do with a key attestation from software, where two rules disagreed.
+* What to do with a key attestation from software, where two rules disagreed.
+* A plan to turn the checks on step by step, and to change a pinned key without locking anyone out.
+* What was tested on an emulator with signs of root, and an evaluation with the open points.
 
 ## 1.9.1
 
