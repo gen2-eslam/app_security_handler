@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:app_security_handler/app_security_handler.dart';
 import 'package:app_security_handler/src/platform/method_channel_security.dart';
+import 'package:app_security_handler/src/server_verifier.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -338,6 +339,70 @@ void main() {
     });
   });
 
+  group('an answer without any verdict', () {
+    const policy = RiskPolicy(fallback: RiskOutcome.deny);
+
+    test('is a fallback, so the policy decides', () async {
+      configure((_) => ServerVerdict.fromJson(const {}));
+      for (final threat in _covered) {
+        expect(
+          await handler.checkThreat(threat),
+          const ThreatStatus(
+            ThreatState.detected,
+            details: ['local'],
+            source: ThreatSource.fallback,
+          ),
+        );
+      }
+      final all = await handler.checkAllThreats();
+      for (final threat in _covered) {
+        expect(all[threat]!.source, ThreatSource.fallback);
+      }
+      expect(all[SecurityThreat.hooks]!.source, ThreatSource.local);
+      expect(policy.evaluate(all).isFallback, isTrue);
+      expect(policy.evaluate(all).outcome, RiskOutcome.deny);
+      expect(const RiskPolicy().evaluate(all).outcome, RiskOutcome.monitor);
+      // The server did answer.
+      expect(failures, isEmpty);
+    });
+
+    test('also if it only says that it has the key', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      proof = () => {'type': 'appAttestAssertion', 'token': 't', 'keyId': 'k'};
+      configure((_) => const ServerVerdict(isAppAttestKeySaved: true));
+      final app = await handler.checkThreat(SecurityThreat.appIntegrity);
+      expect(app.source, ThreatSource.fallback);
+      expect(accepted, [
+        {'keyId': 'k', 'accepted': true},
+      ]);
+    });
+
+    test('but one verdict is enough, good or bad', () async {
+      for (final verdict in const [
+        ServerVerdict(isAppGenuine: true),
+        ServerVerdict(isAppGenuine: false),
+        ServerVerdict(isDeviceGenuine: true),
+        ServerVerdict(isFromStore: true),
+        ServerVerdict(isBootGenuine: true),
+      ]) {
+        configure((_) => verdict);
+        final all = await handler.checkAllThreats();
+        expect(policy.evaluate(all).isFallback, isFalse);
+        expect(policy.evaluate(all).outcome, RiskOutcome.monitor);
+      }
+    });
+
+    test('until the server has one', () async {
+      var verdict = const ServerVerdict();
+      configure((_) => verdict);
+      final first = await handler.checkThreat(SecurityThreat.root);
+      expect(first.source, ThreatSource.fallback);
+      verdict = _good;
+      final second = await handler.checkThreat(SecurityThreat.root);
+      expect(second.source, ThreatSource.server);
+    });
+  });
+
   test('checkThreat asks again, the others use a recent verdict', () async {
     configure((_) => _good);
     await handler.checkAllThreats();
@@ -384,6 +449,297 @@ void main() {
     // App Attest says nothing about a jailbreak.
     final root = await handler.checkThreat(SecurityThreat.root);
     expect(root.state, ThreatState.detected);
+  });
+
+  test('a late answer does not undo what a newer one said', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    var number = 0;
+    proof = () => {
+      'type': 'appAttestAssertion',
+      'token': 't',
+      'keyId': 'k${++number}',
+    };
+    final late = Completer<ServerVerdict>();
+    final answers = [late.future, Future.value(_good)];
+    configure(
+      (_) => answers.removeAt(0),
+      timeout: const Duration(milliseconds: 20),
+    );
+    final first = await handler.checkThreat(SecurityThreat.appIntegrity);
+    expect(first.source, ThreatSource.fallback);
+    await handler.checkThreat(SecurityThreat.appIntegrity);
+    late.complete(const ServerVerdict(isAppGenuine: false));
+    await pumpEventQueue();
+    expect(accepted, [
+      {'keyId': 'k2', 'accepted': true},
+    ]);
+    final all = await handler.checkAllThreats();
+    expect(all[SecurityThreat.appIntegrity]!.state, ThreatState.notDetected);
+
+    // Also when the newer request belongs to another configuration.
+    final old = Completer<ServerVerdict>();
+    configure((_) => old.future, timeout: const Duration(milliseconds: 20));
+    await handler.checkThreat(SecurityThreat.appIntegrity);
+    configure((_) => _good);
+    await handler.checkThreat(SecurityThreat.appIntegrity);
+    old.complete(const ServerVerdict(isAppGenuine: false));
+    await pumpEventQueue();
+    expect(accepted.last, {'keyId': 'k4', 'accepted': true});
+  });
+
+  group('repeats', () {
+    testWidgets('never ask the server again', (tester) async {
+      configure((_) => _good, reuseFor: Duration.zero);
+      final subscription = handler.onThreat(SecurityThreat.root).listen((_) {});
+      await tester.pump();
+      await tester.pump(const Duration(minutes: 5));
+      expect(proofs, hasLength(1));
+      expect(local, isEmpty);
+      unawaited(subscription.cancel());
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('check locally what the server does not judge', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      proof = () => {'type': 'appAttestAssertion', 'token': 't', 'keyId': 'k'};
+      configure((_) => const ServerVerdict(isAppGenuine: true));
+      final states = <ThreatStatus>[];
+      final subscription = handler
+          .onThreat(SecurityThreat.root)
+          .listen(states.add);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 60));
+      expect(proofs, hasLength(1));
+      expect(local, ['root', 'root', 'root']);
+      expect(states.map((s) => s.source), [ThreatSource.local]);
+      unawaited(subscription.cancel());
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('stay a fallback without any verdict', (tester) async {
+      configure((_) => const ServerVerdict());
+      final states = <ThreatStatus>[];
+      final subscription = handler
+          .onThreat(SecurityThreat.root)
+          .listen(states.add);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 60));
+      expect(proofs, hasLength(1));
+      expect(local, ['root', 'root', 'root']);
+      expect(states.map((s) => s.source), [ThreatSource.fallback]);
+      unawaited(subscription.cancel());
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('go on when the server could not be reached', (tester) async {
+      configure((_) => throw Exception('offline'));
+      final states = <ThreatStatus>[];
+      final subscription = handler
+          .onThreat(SecurityThreat.root)
+          .listen(states.add);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 60));
+      expect(failures, hasLength(1));
+      expect(local, ['root', 'root', 'root']);
+      expect(states.map((s) => s.source), [ThreatSource.fallback]);
+      unawaited(subscription.cancel());
+      debugDefaultTargetPlatformOverride = null;
+    });
+  });
+
+  group('a bad verdict stays', () {
+    const bad = ServerVerdict(isDeviceGenuine: false);
+    const root = SecurityThreat.root;
+    late FutureOr<ServerVerdict> Function() answer;
+
+    setUp(() {
+      // The device itself finds nothing.
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => switch (call.method) {
+          'checkThreat' => {'state': 'inactive'},
+          'requestIntegrityProof' => proof(),
+          _ => null,
+        },
+      );
+      answer = () => bad;
+      configure((_) => answer(), reuseFor: Duration.zero);
+    });
+
+    test('until the server has another one', () async {
+      await handler.checkThreat(root);
+      for (final next in <ServerVerdict Function()>[
+        () => throw Exception('offline'),
+        () => const ServerVerdict(),
+        () => throw Exception('offline'),
+      ]) {
+        answer = next;
+        final one = await handler.checkThreat(root);
+        final all = await handler.checkAllThreats();
+        for (final status in [one, all[root]!]) {
+          expect(status.state, ThreatState.detected);
+          expect(status.source, ThreatSource.server);
+        }
+        // It said nothing bad about this one.
+        expect(all[SecurityThreat.appIntegrity]!.source, ThreatSource.fallback);
+      }
+      answer = () => _good;
+      final good = await handler.checkThreat(root);
+      expect(good.state, ThreatState.notDetected);
+      answer = () => throw Exception('offline');
+      final away = await handler.checkThreat(root);
+      expect(away.source, ThreatSource.fallback);
+    });
+
+    test('until the server leaves it to the device', () async {
+      await handler.checkThreat(root);
+      answer = () => const ServerVerdict(isAppGenuine: true);
+      final status = await handler.checkThreat(root);
+      expect(status, const ThreatStatus(ThreatState.notDetected));
+    });
+  });
+
+  group('a repeat', () {
+    const root = SecurityThreat.root;
+    late FutureOr<ServerVerdict> Function() answer;
+
+    ServerVerifier verifier({
+      Duration maxAge = Duration.zero,
+      Duration reuseFor = Duration.zero,
+    }) => ServerVerifier(
+      MethodChannelSecurity(),
+      ServerVerification(
+        challenge: () async => '0123456789abcdef',
+        verify: (_) async => answer(),
+        androidCloudProjectNumber: 1,
+        reuseFor: reuseFor,
+        onFailure: failures.add,
+      ),
+      maxAge: maxAge,
+    );
+
+    test('asks again when a good verdict is too old', () async {
+      answer = () => _good;
+      final server = verifier();
+      await server.check(root, canReuse: false);
+      answer = () => const ServerVerdict(isDeviceGenuine: false);
+      final status = (await server.repeat(root))!.status!;
+      expect(status.state, ThreatState.detected);
+      expect(status.source, ThreatSource.server);
+      expect(proofs, hasLength(2));
+    });
+
+    test('does not ask while it is young enough, or for reuseFor', () async {
+      answer = () => _good;
+      for (final server in [
+        verifier(maxAge: const Duration(hours: 1)),
+        verifier(reuseFor: const Duration(hours: 1)),
+      ]) {
+        proofs.clear();
+        await server.check(root, canReuse: false);
+        final status = (await server.repeat(root))!.status!;
+        expect(status.state, ThreatState.notDetected);
+        expect(proofs, hasLength(1));
+      }
+    });
+
+    test('keeps a bad verdict, also without a network', () async {
+      answer = () => const ServerVerdict(isDeviceGenuine: false);
+      final server = verifier();
+      await server.check(root, canReuse: false);
+      answer = () => throw Exception('offline');
+      final status = (await server.repeat(root))!.status!;
+      expect(status.state, ThreatState.detected);
+      expect(proofs, hasLength(1));
+    });
+
+    test('asks only once if the server is away', () async {
+      answer = () => _good;
+      final server = verifier();
+      await server.check(root, canReuse: false);
+      answer = () => throw Exception('offline');
+      // Null makes it a fallback.
+      expect(await server.repeat(root), isNull);
+      expect(await server.repeat(root), isNull);
+      expect(proofs, hasLength(2));
+      expect(failures, hasLength(1));
+    });
+
+    test('does not ask about what the server does not judge', () async {
+      answer = () => const ServerVerdict(isAppGenuine: true);
+      final server = verifier();
+      await server.check(root, canReuse: false);
+      expect((await server.repeat(root))!.status, isNull);
+      expect(proofs, hasLength(1));
+    });
+  });
+
+  group('proveRequest', () {
+    const challenge = '0123456789abcdef';
+    // printf '%s' '{"to":"A","amount":5}' | openssl dgst -sha256 -binary | base64
+    const body = '{"to":"A","amount":5}';
+    const bound = '$challenge.4iWi1kyE-PbGenhYnUrMSqNrdbPl_PsxgM4v9IpMg8k=';
+
+    test('binds the proof to the request, and never uses it twice', () async {
+      configure((_) => _good);
+      final first = await handler.proveRequest(body, challenge: challenge);
+      await handler.proveRequest(body, challenge: challenge);
+      expect(first.challenge, challenge);
+      expect(first.token, 't');
+      expect(proofs, hasLength(2));
+      expect((proofs.first.arguments as Map)['challenge'], bound);
+      await handler.proveRequest('other', challenge: challenge);
+      expect((proofs.last.arguments as Map)['challenge'], isNot(bound));
+      expect(local, isEmpty);
+    });
+
+    test('fails instead of falling back', () async {
+      Future<void> prove([String text = challenge]) =>
+          handler.proveRequest(body, challenge: text);
+      await expectLater(prove(), throwsStateError);
+      configure((_) => _good, project: null);
+      await expectLater(prove(), throwsStateError);
+      configure((_) => _good);
+      await expectLater(prove('short'), throwsArgumentError);
+      expect(proofs, isEmpty);
+      proof = () => throw PlatformException(code: 'playIntegrity');
+      await expectLater(prove(), throwsA(isA<PlatformException>()));
+      expect(proofs, hasLength(1));
+      expect(local, isEmpty);
+      expect(failures, isEmpty);
+    });
+
+    test('on iOS registers a key first if the server has none', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      var hasKey = false;
+      proof = () {
+        final needsKey =
+            (proofs.last.arguments as Map)['needsSavedKey'] == true;
+        if (needsKey && !hasKey) {
+          throw PlatformException(code: 'appAttestNoKey');
+        }
+        return {
+          'type': needsKey ? 'appAttestAssertion' : 'appAttestKey',
+          'token': 't',
+          'keyId': 'k',
+        };
+      };
+      configure((_) {
+        hasKey = true;
+        return _good;
+      });
+      final result = await handler.proveRequest(body, challenge: challenge);
+      expect(result.type, IntegrityProofType.appAttestAssertion);
+      expect(proofs, hasLength(3));
+
+      hasKey = false;
+      configure((_) => throw Exception('offline'));
+      await expectLater(
+        handler.proveRequest(body, challenge: challenge),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(proofs, hasLength(6));
+    });
   });
 
   test('reads a verdict from JSON', () {

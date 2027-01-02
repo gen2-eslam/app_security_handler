@@ -1,5 +1,7 @@
 package com.appsecurity.app_security_handler.threats
 
+import com.appsecurity.app_security_handler.ThreatChannel
+import com.appsecurity.app_security_handler.detectors.DetectionResult
 import java.io.File
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
@@ -9,6 +11,8 @@ import java.lang.reflect.Modifier
  * replace to hide themselves. See native_probe.cpp.
  */
 internal class NativeProbe private constructor() : DeviceProbe() {
+    override val isDirect = true
+
     override fun exists(path: String): Boolean = nativeExists(path)
 
     override fun lines(path: String): List<String>? = nativeRead(path)?.toLines()
@@ -28,16 +32,24 @@ internal class NativeProbe private constructor() : DeviceProbe() {
 
     override fun property(name: String): String = nativeProperty(name)?.decodeToString().orEmpty()
 
-    override fun modifiedCode(): List<String>? = nativeModifiedCode()?.toLines()
+    override fun checkCode(): CodeCheck? =
+        nativeModifiedCode()?.toLines()?.partition { !it.startsWith("?") }
+            ?.let { (modified, unchecked) -> CodeCheck(modified, unchecked.map { it.drop(1) }) }
 
     override fun hasLibraryInMemory(): Boolean = nativeHasLibraryInMemory()
 
     override fun changedFunctions(): List<String> {
-        val methods = watchedMethods()
+        val own = ownMethods()
+        val methods = own + watchedMethods()
         val samples = Math::class.java.declaredMethods
         return nativeChangedTables()?.toLines().orEmpty().map { "table:$it" } +
             nativeChangedMethods(methods.toTypedArray(), samples).map { index ->
-                methods[index].let { "method:${it.declaringClass.simpleName}.${it.name}" }
+                // R8 changes the names of the package's own methods.
+                if (index < own.size) {
+                    "method:app_security_handler"
+                } else {
+                    methods[index].let { "method:${it.declaringClass.simpleName}.${it.name}" }
+                }
             }.distinct() // Methods with the same name.
     }
 
@@ -75,6 +87,7 @@ internal class NativeProbe private constructor() : DeviceProbe() {
     /** Null if there is no such property, or if apps may not read it. */
     private external fun nativeProperty(name: String): ByteArray?
 
+    /** With a question mark before what could not be compared. */
     private external fun nativeModifiedCode(): ByteArray?
 
     private external fun nativeHasLibraryInMemory(): Boolean
@@ -127,7 +140,24 @@ internal class NativeProbe private constructor() : DeviceProbe() {
                 }
             }
 
-        /** Without the library, the checks read the system through Java. */
+        /**
+         * The methods of this package that every result goes through. Replacing one of them would
+         * hide all the others.
+         */
+        fun ownMethods(): List<Method> =
+            listOf(
+                NativeProbe::class, ThreatChecks::class, ThreatChannel::class,
+                DetectionResult::class, Sources::class, HookDetector::class, RootDetector::class,
+                DebuggerDetector::class, EmulatorDetector::class, AppIntegrityDetector::class,
+            ).flatMap { type ->
+                try {
+                    type.java.declaredMethods.filter { !Modifier.isAbstract(it.modifiers) }
+                } catch (_: LinkageError) {
+                    emptyList()
+                }
+            }
+
+        /** Without the library, the checks read the system through Java and say so. */
         fun create(): DeviceProbe =
             try {
                 System.loadLibrary("app_security_handler")

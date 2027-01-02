@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -184,9 +185,10 @@ std::string FileName(const std::string& path) {
   return path.substr(path.rfind('/') + 1);
 }
 
-// Whether the code in memory differs from its file.
+// Whether the code in memory differs from its file. `is_compared` becomes true if at
+// least a part of the code could be checked.
 bool IsModified(const Mapping& mapping, size_t page_size, const File& pagemap,
-                const File& memory) {
+                const File& memory, bool* is_compared) {
   const File file(mapping.path.c_str());
   if (!file.IsOpen()) return false;
   const size_t count = (mapping.end - mapping.start) / page_size;
@@ -195,17 +197,46 @@ bool IsModified(const Mapping& mapping, size_t page_size, const File& pagemap,
       pagemap.IsOpen() &&
       pagemap.ReadAt(pages.data(), count * sizeof(uint64_t),
                      mapping.start / page_size * sizeof(uint64_t));
-  std::vector<uint8_t> now(page_size);
-  std::vector<uint8_t> original(page_size);
-  for (size_t i = 0; i < count; i++) {
-    // Without the page map, compare everything. That is slow but correct.
-    if (has_pages && !IsPrivateCopy(pages[i])) continue;
-    const uint64_t distance = i * page_size;
-    if (!ReadMemory(mapping.start + distance, now.data(), page_size, memory) ||
-        !file.ReadAt(original.data(), page_size, mapping.offset + distance)) {
+  // Android hides the page map from release builds. Everything is compared then, which
+  // is a lot of code, so many pages are read at once.
+  constexpr size_t kPagesAtOnce = 16;
+  const auto needs_compare = [&](size_t i) {
+    return !has_pages || IsPrivateCopy(pages[i]);
+  };
+  std::vector<uint8_t> now(kPagesAtOnce * page_size);
+  std::vector<uint8_t> original(kPagesAtOnce * page_size);
+  // False if the pages could not be read.
+  const auto compare = [&](size_t first, size_t size, bool* is_same) {
+    const uint64_t distance = first * page_size;
+    const size_t bytes = size * page_size;
+    if (!ReadMemory(mapping.start + distance, now.data(), bytes, memory) ||
+        !file.ReadAt(original.data(), bytes, mapping.offset + distance)) {
+      return false;
+    }
+    *is_same = memcmp(now.data(), original.data(), bytes) == 0;
+    return true;
+  };
+  for (size_t i = 0; i < count;) {
+    if (!needs_compare(i)) {
+      *is_compared = true;
+      i++;
       continue;
     }
-    if (memcmp(now.data(), original.data(), page_size) != 0) return true;
+    size_t size = 1;
+    while (size < kPagesAtOnce && i + size < count && needs_compare(i + size)) size++;
+    bool is_same = true;
+    if (compare(i, size, &is_same)) {
+      *is_compared = true;
+      if (!is_same) return true;
+    } else {
+      // One page that cannot be read must not hide the others.
+      for (size_t page = i; page < i + size; page++) {
+        if (!compare(page, 1, &is_same)) continue;
+        *is_compared = true;
+        if (!is_same) return true;
+      }
+    }
+    i += size;
   }
   return false;
 }
@@ -228,23 +259,57 @@ bool IsReplacedAfter(const std::vector<Mapping>& mappings, size_t index) {
   return false;
 }
 
-bool FindModifiedCode(std::vector<std::string>* names) {
+// What hooking tools change most. Every app runs these and can read their files.
+constexpr const char* kImportantCode[] = {"libc.so", "libart.so", "linker64",
+                                          "linker",  "libflutter.so", "libapp.so"};
+
+void AddOnce(const std::string& name, std::vector<std::string>* names) {
+  if (std::find(names->begin(), names->end(), name) == names->end()) names->push_back(name);
+}
+
+// `unchecked` gets the important files whose code could not be compared, also those of
+// `required` that are not there. Other files are left out: an honest device can have
+// one that the app may not read.
+bool FindModifiedCode(const std::vector<std::string>& required,
+                      std::vector<std::string>* names,
+                      std::vector<std::string>* unchecked) {
   std::vector<Mapping> mappings;
   if (!ReadMappings(&mappings)) return false;
   const size_t page_size = sysconf(_SC_PAGESIZE);
   const File pagemap("/proc/self/pagemap");
   const File memory("/proc/self/mem");
+  // The file that this code is in: the library, or the APK that holds it.
+  const auto here = reinterpret_cast<uintptr_t>(&ReadMappings);
+  std::string own_path;
+  for (const auto& mapping : mappings) {
+    if (here >= mapping.start && here < mapping.end) own_path = mapping.path;
+  }
+  bool is_any_compared = false;
+  std::vector<std::string> seen;
   for (size_t i = 0; i < mappings.size(); i++) {
     const Mapping& mapping = mappings[i];
     if (!mapping.is_executable || !mapping.HasFile()) continue;
     const std::string name = FileName(mapping.path);
+    AddOnce(name, &seen);
     if (std::find(names->begin(), names->end(), name) != names->end()) continue;
+    bool is_compared = false;
     if (IsReplacedAfter(mappings, i) ||
-        IsModified(mapping, page_size, pagemap, memory)) {
+        IsModified(mapping, page_size, pagemap, memory, &is_compared)) {
       names->push_back(name);
+      continue;
     }
+    is_any_compared = is_any_compared || is_compared;
+    const bool is_important =
+        mapping.path == own_path ||
+        std::find(std::begin(kImportantCode), std::end(kImportantCode), name) !=
+            std::end(kImportantCode);
+    if (!is_compared && is_important) AddOnce(name, unchecked);
   }
-  return true;
+  for (const auto& name : required) {
+    if (std::find(seen.begin(), seen.end(), name) == seen.end()) AddOnce(name, unchecked);
+  }
+  // Every app runs code from files, so without any of them something is wrong.
+  return is_any_compared || !names->empty();
 }
 
 // Code that belongs to no file, and code from the folders of root tools. Java's own
@@ -532,30 +597,23 @@ jbyteArray ToLines(JNIEnv* env, const std::vector<std::string>& values) {
   return ToBytes(env, lines);
 }
 
-}  // namespace
-
-#define PROBE(name) \
-  Java_com_appsecurity_app_1security_1handler_threats_NativeProbe_##name
-
-extern "C" {
-
-JNIEXPORT jboolean JNICALL PROBE(nativeExists)(JNIEnv* env, jobject, jstring path) {
+jboolean NativeExists(JNIEnv* env, jobject, jstring path) {
   return Call(__NR_faccessat, AT_FDCWD, Address(ToString(env, path).c_str()),
               F_OK) == 0;
 }
 
-JNIEXPORT jbyteArray JNICALL PROBE(nativeRead)(JNIEnv* env, jobject, jstring path) {
+jbyteArray NativeRead(JNIEnv* env, jobject, jstring path) {
   std::string content;
   return ReadAll(ToString(env, path).c_str(), &content) ? ToBytes(env, content)
                                                         : nullptr;
 }
 
-JNIEXPORT jlong JNICALL PROBE(nativeFileSize)(JNIEnv* env, jobject, jstring path) {
+jlong NativeFileSize(JNIEnv* env, jobject, jstring path) {
   const File file(ToString(env, path).c_str());
   return file.IsOpen() ? file.Size() : -1;
 }
 
-JNIEXPORT jbyteArray JNICALL PROBE(nativeReadAt)(JNIEnv* env, jobject, jstring path,
+jbyteArray NativeReadAt(JNIEnv* env, jobject, jstring path,
                                                  jlong offset, jint size) {
   if (offset < 0 || size < 0) return nullptr;
   const File file(ToString(env, path).c_str());
@@ -565,35 +623,38 @@ JNIEXPORT jbyteArray JNICALL PROBE(nativeReadAt)(JNIEnv* env, jobject, jstring p
              : nullptr;
 }
 
-JNIEXPORT jbyteArray JNICALL PROBE(nativeFolder)(JNIEnv* env, jobject,
+jbyteArray NativeFolder(JNIEnv* env, jobject,
                                                  jstring path) {
   std::vector<std::string> entries;
   return ReadFolder(ToString(env, path).c_str(), &entries) ? ToLines(env, entries)
                                                            : nullptr;
 }
 
-JNIEXPORT jbyteArray JNICALL PROBE(nativeProperty)(JNIEnv* env, jobject,
+jbyteArray NativeProperty(JNIEnv* env, jobject,
                                                    jstring name) {
   std::string value;
   return ReadProperty(ToString(env, name).c_str(), &value) ? ToBytes(env, value)
                                                            : nullptr;
 }
 
-JNIEXPORT jbyteArray JNICALL PROBE(nativeModifiedCode)(JNIEnv* env, jobject) {
+jbyteArray NativeModifiedCode(JNIEnv* env, jobject) {
   std::vector<std::string> names;
-  return FindModifiedCode(&names) ? ToLines(env, names) : nullptr;
+  std::vector<std::string> unchecked;
+  if (!FindModifiedCode({"libc.so", "libart.so"}, &names, &unchecked)) return nullptr;
+  for (const auto& name : unchecked) names.push_back("?" + name);
+  return ToLines(env, names);
 }
 
-JNIEXPORT jboolean JNICALL PROBE(nativeHasLibraryInMemory)(JNIEnv*, jobject) {
+jboolean NativeHasLibraryInMemory(JNIEnv*, jobject) {
   return HasLibraryInMemory();
 }
 
-JNIEXPORT jbyteArray JNICALL PROBE(nativeChangedTables)(JNIEnv* env, jobject) {
+jbyteArray NativeChangedTables(JNIEnv* env, jobject) {
   std::vector<std::string> names;
   return FindChangedTables(&names) ? ToLines(env, names) : nullptr;
 }
 
-JNIEXPORT jintArray JNICALL PROBE(nativeChangedMethods)(JNIEnv* env, jobject,
+jintArray NativeChangedMethods(JNIEnv* env, jobject,
                                                         jobjectArray methods,
                                                         jobjectArray samples) {
   const auto changed = FindChangedMethods(env, methods, samples);
@@ -605,4 +666,38 @@ JNIEXPORT jintArray JNICALL PROBE(nativeChangedMethods)(JNIEnv* env, jobject,
   return result;
 }
 
-}  // extern "C"
+#define TEXT "Ljava/lang/String;"
+
+const JNINativeMethod kMethods[] = {
+    {"nativeExists", "(" TEXT ")Z", reinterpret_cast<void*>(NativeExists)},
+    {"nativeRead", "(" TEXT ")[B", reinterpret_cast<void*>(NativeRead)},
+    {"nativeFileSize", "(" TEXT ")J", reinterpret_cast<void*>(NativeFileSize)},
+    {"nativeReadAt", "(" TEXT "JI)[B", reinterpret_cast<void*>(NativeReadAt)},
+    {"nativeFolder", "(" TEXT ")[B", reinterpret_cast<void*>(NativeFolder)},
+    {"nativeProperty", "(" TEXT ")[B", reinterpret_cast<void*>(NativeProperty)},
+    {"nativeModifiedCode", "()[B", reinterpret_cast<void*>(NativeModifiedCode)},
+    {"nativeHasLibraryInMemory", "()Z",
+     reinterpret_cast<void*>(NativeHasLibraryInMemory)},
+    {"nativeChangedTables", "()[B", reinterpret_cast<void*>(NativeChangedTables)},
+    {"nativeChangedMethods",
+     "([Ljava/lang/reflect/Method;[Ljava/lang/reflect/Method;)[I",
+     reinterpret_cast<void*>(NativeChangedMethods)},
+};
+
+}  // namespace
+
+// Registered here, so that the library does not export the functions by their names.
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
+  JNIEnv* env = nullptr;
+  if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+    return JNI_ERR;
+  }
+  jclass probe =
+      env->FindClass("com/appsecurity/app_security_handler/threats/NativeProbe");
+  // Java then reads the system itself, see NativeProbe.create.
+  if (probe == nullptr ||
+      env->RegisterNatives(probe, kMethods, std::size(kMethods)) != JNI_OK) {
+    return JNI_ERR;
+  }
+  return JNI_VERSION_1_6;
+}

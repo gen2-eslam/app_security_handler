@@ -42,6 +42,7 @@ internal class KeyAttestationTest {
         state: Int = 0,
         challenge: ByteArray = this.challenge,
         packages: List<String>? = listOf("com.app"),
+        bootKey: ByteArray = ByteArray(32),
     ): ByteArray {
         val applicationId =
             packages?.let { names ->
@@ -65,7 +66,7 @@ internal class KeyAttestationTest {
                 listOf(0xbf, 0x85, 0x40),
                 der(
                     listOf(0x30),
-                    octets(ByteArray(32)),
+                    octets(bootKey),
                     der(listOf(1), byteArrayOf(if (locked) -1 else 0)),
                     enumerated(state),
                     octets(ByteArray(32)),
@@ -87,7 +88,7 @@ internal class KeyAttestationTest {
         val parsed = KeyAttestation.parse(extension(locked = false, state = 2))
         assertEquals(true, parsed.isFromHardware)
         assertContentEquals(challenge, parsed.challenge)
-        assertEquals(RootOfTrust(isLocked = false, bootState = 2), parsed.rootOfTrust)
+        assertEquals(RootOfTrust(false, 2, "00".repeat(32)), parsed.rootOfTrust)
     }
 
     @Test
@@ -103,9 +104,11 @@ internal class KeyAttestationTest {
         isFromGoogle: Boolean = true,
         asked: ByteArray = challenge,
         isInDate: Boolean = true,
+        trustedKeys: Set<String> = emptySet(),
         isRevoked: () -> Boolean? = { false },
     ) = BootloaderDetector.evaluate(
-        KeyAttestation.parse(extension), asked, "com.app", isFromGoogle, isInDate, isRevoked,
+        KeyAttestation.parse(extension), asked, "com.app", isFromGoogle, isInDate, trustedKeys,
+        isRevoked,
     )
 
     @Test
@@ -153,6 +156,53 @@ internal class KeyAttestationTest {
         evaluate(extension(), isFromGoogle = false, isRevoked = fail)
         evaluate(extension(), asked = ByteArray(32), isRevoked = fail)
         evaluate(extension(), isInDate = false, isRevoked = fail)
+    }
+
+    @Test
+    fun `accepts the key of another system only if all else is proven`() {
+        val key = "ab".repeat(32)
+        val system = ByteArray(32) { 0xab.toByte() }
+        val good = extension(state = 1, bootKey = system)
+        val keys = setOf(key)
+        assertEquals(DetectionState.INACTIVE, evaluate(good, trustedKeys = keys).state)
+        assertEquals(listOf("selfSignedSystem"), evaluate(good).details)
+        assertEquals(
+            listOf("selfSignedSystem"),
+            evaluate(extension(state = 1), trustedKeys = keys).details,
+        )
+        assertEquals(
+            listOf("unlocked", "selfSignedSystem"),
+            evaluate(
+                extension(locked = false, state = 1, bootKey = system), trustedKeys = keys,
+            ).details,
+        )
+        assertEquals(
+            listOf("unverifiedSystem"),
+            evaluate(extension(state = 2, bootKey = system), trustedKeys = keys).details,
+        )
+        assertEquals(
+            unknown("untrustedRoot"), evaluate(good, isFromGoogle = false, trustedKeys = keys),
+        )
+        assertEquals(
+            unknown("wrongChallenge"), evaluate(good, asked = ByteArray(32), trustedKeys = keys),
+        )
+        assertEquals(
+            listOf("revokedKey"), evaluate(good, trustedKeys = keys, isRevoked = { true }).details,
+        )
+    }
+
+    @Test
+    fun `reads the accepted keys from the configuration`() {
+        val config = mapOf("trustedAndroidBootKeys" to listOf("AB".repeat(32)))
+        val system = ByteArray(32) { 0xab.toByte() }
+        // The proof is not from Google, which is only looked at when the key is accepted.
+        val detector =
+            BootloaderDetector(
+                { listOf(certificate(1, extension(state = 1, bootKey = system, challenge = it))) },
+                { false }, "com.app",
+            )
+        assertEquals(unknown("untrustedRoot"), detector.check(config))
+        assertEquals(listOf("selfSignedSystem"), detector.check().details)
     }
 
     private fun certificate(

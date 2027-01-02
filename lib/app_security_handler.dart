@@ -7,6 +7,7 @@ export 'src/certificate_pinning.dart' show CertificatePinningException;
 export 'src/dev_mode_status.dart';
 export 'src/malware_scan.dart';
 export 'src/passcode_status.dart';
+export 'src/risk_policy.dart';
 export 'src/screen_protection.dart';
 export 'src/screen_recording_status.dart';
 export 'src/screenshot_event.dart';

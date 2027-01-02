@@ -108,9 +108,9 @@ internal class ThreatChecks(
                                 name,
                             )
                         },
-                    ) {
-                        AppIntegrityDetector.certificateHashes(packages, name)
-                    },
+                        { AppIntegrityDetector.certificateHashes(packages, name) },
+                        probe.isDirect,
+                    ),
                     UnofficialStoreDetector { UnofficialStoreDetector.installerOf(packages, name) },
                     SecureHardwareDetector(keyStore::isHardwareBacked),
                     BootloaderDetector(keyStore::attest, revokedKeys::containsAny, name),
@@ -146,10 +146,12 @@ internal class ThreatChecks(
                     AccessibilityDetector(
                         { AccessibilityDetector.enabledServices(context) },
                         { UnofficialStoreDetector.installerOf(packages, it) },
+                        { AppIntegrityDetector.certificateHashes(packages, it) },
                     ),
                     KeyboardDetector(
                         { KeyboardDetector.current(context) },
                         { UnofficialStoreDetector.installerOf(packages, it) },
+                        { AppIntegrityDetector.certificateHashes(packages, it) },
                     ),
                     AutomationDetector(
                         isInstalled,

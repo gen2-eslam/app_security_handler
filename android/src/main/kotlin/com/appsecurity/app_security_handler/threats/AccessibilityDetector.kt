@@ -19,15 +19,20 @@ internal data class EnabledService(
 internal class AccessibilityDetector(
     private val readServices: () -> List<EnabledService>,
     private val readInstaller: (String) -> String?,
+    /** The hashes of the certificates of an app. */
+    private val readCertificates: (String) -> Set<String>,
 ) : ConfigurableThreatDetector {
     override val id = "untrustedAccessibility"
 
     override fun check(config: Map<*, *>): DetectionResult {
         val stores = (config["androidStores"] as? List<*>).orEmpty() + GOOGLE_PLAY
-        val trusted = (config["trustedAccessibilityApps"] as? List<*>).orEmpty()
+        val trusted = TrustedApps(config["trustedAccessibilityApps"])
         return resultOf(
             readServices()
-                .filter { !it.isSystemApp && it.packageName !in trusted }
+                .filter { !it.isSystemApp }
+                .filter { app ->
+                    !trusted.contains(app.packageName) { readCertificates(app.packageName) }
+                }
                 .filter { readInstaller(it.packageName) !in stores }
                 .map { "app:${it.packageName}" }
                 .distinct(),

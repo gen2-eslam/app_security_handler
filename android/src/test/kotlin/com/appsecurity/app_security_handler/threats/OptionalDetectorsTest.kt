@@ -1,6 +1,10 @@
 package com.appsecurity.app_security_handler.threats
 
+import android.content.pm.PackageManager
+import android.content.pm.PermissionInfo
 import com.appsecurity.app_security_handler.detectors.DetectionState
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.`when`
 import java.io.File
 import java.security.UnrecoverableKeyException
 import kotlin.test.AfterTest
@@ -23,7 +27,7 @@ internal class OptionalDetectorsTest {
         fun check(
             vararg services: EnabledService,
             config: Map<String, Any> = emptyMap(),
-        ) = AccessibilityDetector({ services.toList() }, installers::get).check(config)
+        ) = AccessibilityDetector({ services.toList() }, installers::get) { setOf("good") }.check(config)
 
         assertEquals(resultOf(emptyList()), check())
         assertEquals(
@@ -35,6 +39,15 @@ internal class OptionalDetectorsTest {
         assertEquals(
             resultOf(emptyList()),
             check(bad, config = mapOf("trustedAccessibilityApps" to listOf("bad"))),
+        )
+        assertEquals(
+            resultOf(emptyList()),
+            check(bad, config = mapOf("trustedAccessibilityApps" to listOf("bad:good"))),
+        )
+        // Another app with the same name.
+        assertEquals(
+            resultOf(listOf("app:bad")),
+            check(bad, config = mapOf("trustedAccessibilityApps" to listOf("bad:other"))),
         )
         val other = EnabledService("other.store", false)
         assertEquals(resultOf(listOf("app:other.store")), check(other))
@@ -84,6 +97,32 @@ internal class OptionalDetectorsTest {
     }
 
     @Test
+    fun `a permission that every app gets does not protect anything`() {
+        val packages = mock(PackageManager::class.java)
+        fun permission(
+            name: String,
+            level: Int,
+        ) {
+            val info = mock(PermissionInfo::class.java)
+            `when`(info.protection).thenReturn(level)
+            `when`(packages.getPermissionInfo(name, 0)).thenReturn(info)
+        }
+        permission("normal", PermissionInfo.PROTECTION_NORMAL)
+        permission("dangerous", PermissionInfo.PROTECTION_DANGEROUS)
+        permission("signature", PermissionInfo.PROTECTION_SIGNATURE)
+        `when`(packages.getPermissionInfo("missing", 0))
+            .thenThrow(PackageManager.NameNotFoundException())
+
+        fun isOpen(name: String?) = InsecureSettingsDetector.isOpenToAll(packages, name)
+        assertTrue(isOpen(null))
+        assertTrue(isOpen("normal"))
+        assertFalse(isOpen("dangerous"))
+        assertFalse(isOpen("signature"))
+        // Such as one of Google Play services on a phone without them.
+        assertFalse(isOpen("missing"))
+    }
+
+    @Test
     fun `a proxy and added authorities are reported`() {
         fun check(
             proxy: String?,
@@ -104,7 +143,7 @@ internal class OptionalDetectorsTest {
         fun check(
             keyboard: Keyboard?,
             config: Map<String, Any> = emptyMap(),
-        ) = KeyboardDetector({ keyboard }, installers::get).check(config)
+        ) = KeyboardDetector({ keyboard }, installers::get) { setOf("good") }.check(config)
 
         assertEquals(unknown("noKeyboard"), check(null))
         assertEquals(resultOf(emptyList()), check(Keyboard("system", true)))
@@ -114,6 +153,14 @@ internal class OptionalDetectorsTest {
         assertEquals(
             resultOf(emptyList()),
             check(bad, mapOf("trustedKeyboards" to listOf("bad"))),
+        )
+        assertEquals(
+            resultOf(emptyList()),
+            check(bad, mapOf("trustedKeyboards" to listOf("bad:good"))),
+        )
+        assertEquals(
+            resultOf(listOf("app:bad")),
+            check(bad, mapOf("trustedKeyboards" to listOf("bad:other"))),
         )
         val other = Keyboard("other", false)
         assertEquals(resultOf(listOf("app:other")), check(other))

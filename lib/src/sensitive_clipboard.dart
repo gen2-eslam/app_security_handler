@@ -21,9 +21,15 @@ class SensitiveClipboard {
     }
     final current = ++_latest;
     _cancel();
-    await _platform.copySensitive(text, clearAfter);
-    if (current != _latest) return;
-    _timer = Timer(clearAfter, () => _clear(current));
+    try {
+      await _platform.copySensitive(text, clearAfter);
+    } finally {
+      // Also after a failure: the text of the copy before this one can still be
+      // there, and its own timer is gone.
+      if (current == _latest) {
+        _timer = Timer(clearAfter, () => _clear(current));
+      }
+    }
   }
 
   Future<void> _clear(int current) async {

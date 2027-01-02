@@ -66,6 +66,8 @@ void main() {
         'minimumIosVersion': null,
         'trustedKeyboards': <String>[],
         'acceptedSettings': <String>[],
+        'trustedAndroidBootKeys': <String>[],
+        'acceptCustomAndroidSystem': false,
       },
     });
   });
@@ -77,6 +79,27 @@ void main() {
     answer = (_) => {'state': 'new'};
     final odd = await handler.checkThreat(SecurityThreat.root);
     expect(odd.state, ThreatState.unknown);
+  });
+
+  test('an answer that is not a map is unknown, and hides no other', () async {
+    for (final wrong in <Object>['text', 1, <Object>[]]) {
+      answer = (call) {
+        final arguments = call.arguments;
+        return arguments is Map && arguments['id'] == 'root'
+            ? {'state': 'active', 'details': <String>[]}
+            : wrong;
+      };
+      final results = await handler.checkAllThreats();
+      expect(results[SecurityThreat.root]!.state, ThreatState.detected);
+      for (final threat in [
+        SecurityThreat.hooks,
+        SecurityThreat.vpn,
+        SecurityThreat.passcodeNotSet,
+        SecurityThreat.devMode,
+      ]) {
+        expect(results[threat]!.state, ThreatState.unknown, reason: '$threat');
+      }
+    }
   });
 
   test('checks every threat', () async {
@@ -195,15 +218,23 @@ void main() {
   });
 
   test('obfuscation needs both Dart and the native code', () {
-    ThreatState combine(ThreatState native, {required bool dart}) =>
-        ThreatChecker.withDartObfuscation(
-          ThreatStatus(native),
-          isObfuscated: dart,
-        ).state;
+    ThreatState combine(
+      ThreatState native, {
+      required bool dart,
+      List<String> details = const [],
+    }) => ThreatChecker.withDartObfuscation(
+      ThreatStatus(native, details: details),
+      isObfuscated: dart,
+    ).state;
     const found = ThreatState.detected;
     const clean = ThreatState.notDetected;
     expect(combine(clean, dart: true), clean);
-    expect(combine(ThreatState.unknown, dart: true), clean);
+    // iOS has no native check. Any other missing answer is no good one.
+    expect(
+      combine(ThreatState.unknown, dart: true, details: ['notSupported']),
+      clean,
+    );
+    expect(combine(ThreatState.unknown, dart: true), ThreatState.unknown);
     expect(combine(found, dart: true), found);
     expect(combine(clean, dart: false), found);
     expect(combine(ThreatState.unknown, dart: false), found);
@@ -220,6 +251,14 @@ void main() {
       throwsArgumentError,
     );
     expect(() => SecurityConfig(iosTeamId: 'short'), throwsArgumentError);
+    for (final key in ['', 'ab' * 31, 'zz' * 32, _hash]) {
+      expect(
+        () => SecurityConfig(trustedAndroidBootKeys: [key]),
+        throwsArgumentError,
+        reason: key,
+      );
+    }
+    SecurityConfig(trustedAndroidBootKeys: ['aB' * 32]);
   });
 
   test('reads a malware scan', () async {

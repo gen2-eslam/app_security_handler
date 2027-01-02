@@ -14,12 +14,15 @@ class StatusMonitor<T extends Object> {
   /// [interval] is read when the monitor starts and each time the app resumes. In
   /// between, the check repeats that often, or never if it is null.
   ///
+  /// [repeat] replaces [check] for these repeats.
+  ///
   /// [isSame] decides what counts as a repeat, by default equality.
   StatusMonitor({
     required this._check,
     Stream<T> Function()? nativeEvents,
     bool Function(T a, T b)? isSame,
     this._interval,
+    this._repeat,
   }) : _openNativeEvents = nativeEvents,
        _isSame = isSame ?? ((a, b) => a == b);
 
@@ -27,6 +30,7 @@ class StatusMonitor<T extends Object> {
   final Stream<T> Function()? _openNativeEvents;
   final bool Function(T a, T b) _isSame;
   final Duration? Function()? _interval;
+  final Future<T> Function()? _repeat;
 
   late final _controller = StreamController<T>.broadcast(
     onListen: _start,
@@ -89,7 +93,7 @@ class StatusMonitor<T extends Object> {
     if (interval == null) return;
     // A check that takes longer than the interval must be able to finish.
     _timer = Timer.periodic(interval, (_) {
-      if (_running == 0) _recheck();
+      if (_running == 0) _recheck(_repeat ?? _check);
     });
   }
 
@@ -109,11 +113,11 @@ class StatusMonitor<T extends Object> {
     await nativeEvents?.cancel();
   }
 
-  Future<void> _recheck() async {
+  Future<void> _recheck([Future<T> Function()? check]) async {
     final current = ++_latest;
     _running++;
     try {
-      final status = await _check();
+      final status = await (check ?? _check)();
       if (current == _latest) _report(status);
     } catch (error, stackTrace) {
       if (current == _latest) {

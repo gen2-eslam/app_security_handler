@@ -20,17 +20,20 @@ internal class KeyboardDetector(
     /** Null if Android does not say. */
     private val readKeyboard: () -> Keyboard?,
     private val readInstaller: (String) -> String?,
+    /** The hashes of the certificates of an app. */
+    private val readCertificates: (String) -> Set<String>,
 ) : ConfigurableThreatDetector {
     override val id = "untrustedKeyboard"
 
     override fun check(config: Map<*, *>): DetectionResult {
         val keyboard = readKeyboard() ?: return unknown("noKeyboard")
         val stores = (config["androidStores"] as? List<*>).orEmpty() + GOOGLE_PLAY
-        val trusted = (config["trustedKeyboards"] as? List<*>).orEmpty()
+        val trusted = TrustedApps(config["trustedKeyboards"])
+        val name = keyboard.packageName
         val isTrusted =
-            keyboard.isSystemApp || keyboard.packageName in trusted ||
-                readInstaller(keyboard.packageName) in stores
-        return resultOf(if (isTrusted) emptyList() else listOf("app:${keyboard.packageName}"))
+            keyboard.isSystemApp || trusted.contains(name) { readCertificates(name) } ||
+                readInstaller(name) in stores
+        return resultOf(if (isTrusted) emptyList() else listOf("app:$name"))
     }
 
     companion object {

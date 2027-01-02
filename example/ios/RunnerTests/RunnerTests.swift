@@ -329,20 +329,22 @@ final class ThreatDetectorTests: XCTestCase {
     let done = expectation(description: "read the names")
     Thread.detachNewThread {
       pthread_setname_np("gum-js-loop")
-      XCTAssertTrue(probe.threadNames().contains("gum-js-loop"))
+      XCTAssertEqual(probe.threadNames()?.contains("gum-js-loop"), true)
       done.fulfill()
     }
     wait(for: [done], timeout: 5)
   }
 
   func testDebugger() {
-    let check = { flags, isAllowed in
+    let check = { (flags: Int32?, isAllowed: Bool?) in
       DebuggerDetector(readFlags: { flags }, acceptsChangedCode: { isAllowed }).check()
     }
     XCTAssertEqual(check(0, false).state, .inactive)
     XCTAssertEqual(check(P_TRACED | 1, false).details, ["native"])
     XCTAssertEqual(check(0, true).details, ["changedCodeAllowed"])
-    XCTAssertEqual(check(nil, false).state, .unknown)
+    XCTAssertEqual(check(nil, false), .unknown("noStatus"))
+    XCTAssertEqual(check(0, nil), .unknown("noStatus"))
+    XCTAssertEqual(check(P_TRACED, nil).details, ["native"])
     var flags: UInt32 = 0
     XCTAssertTrue(ash_signing_flags(&flags))
     // The process is valid.
@@ -546,6 +548,18 @@ final class OptionalFeatureTests: XCTestCase {
     ]
     XCTAssertEqual(
       check(["NSExceptionDomains": domains], accepted: ["http:a.com"]), ["http:b.com"])
+    let old: [String: Any] = [
+      "a.com": ["NSExceptionMinimumTLSVersion": "TLSv1.0"],
+      "b.com": [
+        "NSExceptionMinimumTLSVersion": "TLSv1.1", "NSExceptionAllowsInsecureHTTPLoads": true,
+      ],
+      "c.com": ["NSExceptionMinimumTLSVersion": "TLSv1.2"],
+      "d.com": ["NSExceptionMinimumTLSVersion": "TLSv1.3"],
+    ]
+    XCTAssertEqual(
+      check(["NSExceptionDomains": old]), ["tls:a.com", "http:b.com", "tls:b.com"])
+    XCTAssertEqual(
+      check(["NSExceptionDomains": old], accepted: ["tls:a.com", "http:b.com", "tls:b.com"]), [])
     // The example app has safe settings.
     XCTAssertEqual(InsecureSettingsDetector().check().state, .inactive)
   }
@@ -702,8 +716,10 @@ final class AppAttestTests: XCTestCase {
     attest.setKey("key1", accepted: false)
     let next = try await attest.proof(for: "abc")
     XCTAssertEqual(next.keyId, "key2")
-    attest.setKey("key1", accepted: false)
-    XCTAssertEqual(attest.savedKey?.id, "key2")
+    for accepted in [false, true] {
+      attest.setKey("key1", accepted: accepted)
+      XCTAssertEqual(attest.savedKey, AppAttest.SavedKey(id: "key2", isAccepted: false))
+    }
   }
 
   func testMakesANewKeyWhenTheOldOneIsGone() async throws {
@@ -733,6 +749,27 @@ final class AppAttestTests: XCTestCase {
 
     service.attestErrors = [DCError(.invalidInput)]
     await assertFails(.invalidInput)
+    XCTAssertNil(attest.savedKey)
+  }
+
+  func testSignsARequestOnlyWithAKeyThatTheServerHas() async throws {
+    func assertNoKey(_ calls: [String]) async {
+      do {
+        _ = try await attest.proof(for: "abc", needsSavedKey: true)
+        XCTFail("There is a proof")
+      } catch {
+        XCTAssertTrue(error is AppAttest.NoSavedKey)
+      }
+      XCTAssertEqual(service.calls, calls)
+    }
+    await assertNoKey([])
+    _ = try await attest.proof(for: "abc")
+    await assertNoKey(["generate", "attest key1"])
+    attest.setKey("key1", accepted: true)
+    let proof = try await attest.proof(for: "abc", needsSavedKey: true)
+    XCTAssertFalse(proof.isNewKey)
+    service.assertError = DCError(.invalidKey)
+    await assertNoKey(["generate", "attest key1", "assert key1", "assert key1"])
     XCTAssertNil(attest.savedKey)
   }
 
@@ -835,6 +872,28 @@ final class CodeScannerTests: XCTestCase {
     return address
   }
 
+  func testFindsAChangedPageNextToOneThatWasNotChanged() throws {
+    // A file of two pages, as a library has them.
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try Data(repeating: 1, count: pageSize * 2).write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let descriptor = open(file.path, O_RDONLY)
+    defer { close(descriptor) }
+    let memory = try XCTUnwrap(
+      mmap(nil, pageSize * 2, PROT_READ | PROT_WRITE, MAP_PRIVATE, descriptor, 0))
+    try XCTSkipIf(memory == MAP_FAILED)
+    defer { munmap(memory, pageSize * 2) }
+    // Read both, and change only the second.
+    let bytes = memory.assumingMemoryBound(to: UInt8.self)
+    XCTAssertEqual(bytes[0], 1)
+    bytes[pageSize] = 2
+    XCTAssertEqual(mprotect(memory, pageSize * 2, PROT_READ | PROT_EXEC), 0)
+    XCTAssertEqual(CodeScanner.scan()?.contains("generated"), true)
+    let start = vm_address_t(UInt(bitPattern: memory))
+    XCTAssertFalse(CodeScanner.isGenerated(start))
+    XCTAssertTrue(CodeScanner.isGenerated(start + vm_address_t(pageSize)))
+  }
+
   func testFindsCodeThatWasMadeInMemory() throws {
     let memory = try XCTUnwrap(
       mmap(nil, pageSize, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0))
@@ -850,7 +909,18 @@ final class CodeScannerTests: XCTestCase {
     probe.isLocalPortOpen = { _ in false }
     probe.changedFunctions = { [] }
     probe.modifiedCode = { nil }
-    XCTAssertEqual(HookDetector(probe: probe).check().state, .unknown)
+    XCTAssertEqual(HookDetector(probe: probe).check(), .unknown("noCodeCheck"))
+    probe.modifiedCode = { [] }
+    XCTAssertEqual(HookDetector(probe: probe).check().state, .inactive)
+    probe.hiddenLibraries = { nil }
+    XCTAssertEqual(HookDetector(probe: probe).check(), .unknown("noLibraryList"))
+    probe.hiddenLibraries = { [] }
+    probe.threadNames = { nil }
+    XCTAssertEqual(HookDetector(probe: probe).check(), .unknown("noThreads"))
+    // What was found still counts.
+    probe.modifiedCode = { nil }
+    probe.changedFunctions = { ["table:Runner"] }
+    XCTAssertEqual(HookDetector(probe: probe).check().details, ["table:Runner"])
   }
 
   func testCodeMadeInMemoryIsNoProofOnItsOwn() {
@@ -893,6 +963,12 @@ final class FunctionScannerTests: XCTestCase {
     let found = FunctionScanner.scan()
     method_setImplementation(method, original)
     XCTAssertEqual(found, [])
+  }
+
+  func testBothNamesOfAFolderAreTheSame() {
+    XCTAssertEqual(FunctionScanner.withoutPrivate("/private/var/a"), "/var/a")
+    XCTAssertEqual(FunctionScanner.withoutPrivate("/var/a"), "/var/a")
+    XCTAssertEqual(FunctionScanner.withoutPrivate("/privateer/a"), "/privateer/a")
   }
 
   func testKnowsTheFoldersOfJailbreaks() {

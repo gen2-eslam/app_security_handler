@@ -16,9 +16,10 @@ internal class WifiDetector(
     override val id = "unsecureWifi"
 
     override fun check(): DetectionResult {
+        val network = connectivityManager.activeNetwork ?: return resultOf(emptyList())
         val capabilities =
-            connectivityManager.activeNetwork?.let(connectivityManager::getNetworkCapabilities)
-        if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true) {
+            connectivityManager.getNetworkCapabilities(network) ?: return unknown("noNetworkDetails")
+        if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
             return resultOf(emptyList())
         }
         if (sdkInt < Build.VERSION_CODES.S) return unknown("notSupported")
@@ -29,7 +30,7 @@ internal class WifiDetector(
     private fun evaluate(capabilities: NetworkCapabilities): DetectionResult =
         // Over a VPN, Android describes the VPN instead of the Wi-Fi.
         when ((capabilities.transportInfo as? WifiInfo)?.currentSecurityType) {
-            null, WifiInfo.SECURITY_TYPE_UNKNOWN -> unknown()
+            null, WifiInfo.SECURITY_TYPE_UNKNOWN -> unknown("noNetworkDetails")
             WifiInfo.SECURITY_TYPE_OPEN -> resultOf(listOf("open"))
             WifiInfo.SECURITY_TYPE_WEP -> resultOf(listOf("wep"))
             else -> resultOf(emptyList())

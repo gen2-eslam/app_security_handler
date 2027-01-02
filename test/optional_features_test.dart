@@ -81,6 +81,28 @@ void main() {
       expect(chosen.keys, {SecurityThreat.root, ...optional});
     });
 
+    test('a trusted app can have the hash of its certificate', () {
+      final hash = '${'A' * 43}=';
+      final config = SecurityConfig(
+        trustedKeyboards: ['com.a', 'com.b:$hash'],
+        trustedAccessibilityApps: ['com.c:$hash'],
+      ).toMap();
+      expect(config['trustedKeyboards'], ['com.a', 'com.b:$hash']);
+      expect(config['trustedAccessibilityApps'], ['com.c:$hash']);
+      for (final wrong in ['com.a:', 'com.a:abc', 'com.a:${'a' * 64}']) {
+        expect(
+          () => SecurityConfig(trustedKeyboards: [wrong]),
+          throwsArgumentError,
+          reason: wrong,
+        );
+        expect(
+          () => SecurityConfig(trustedAccessibilityApps: [wrong]),
+          throwsArgumentError,
+          reason: wrong,
+        );
+      }
+    });
+
     test('refuses a version or an interval that cannot work', () {
       for (final version in ['', '17.', 'iOS 17', '1.2.3.4']) {
         expect(
@@ -235,6 +257,37 @@ void main() {
       expect(clears(), 2);
     });
 
+    testWidgets('a failed copy still removes the text before it', (
+      tester,
+    ) async {
+      await handler.copySensitive(
+        'one',
+        clearAfter: const Duration(seconds: 5),
+      );
+      answer = (call) => call.method == 'copySensitive'
+          ? throw PlatformException(code: 'x')
+          : true;
+      await expectLater(
+        handler.copySensitive('two', clearAfter: const Duration(seconds: 5)),
+        throwsA(isA<PlatformException>()),
+      );
+      await tester.pump(const Duration(seconds: 5));
+      expect(clears(), 1);
+    });
+
+    testWidgets('tries again after an error of the clipboard', (tester) async {
+      answer = (call) => call.method == 'clearSensitive'
+          ? throw PlatformException(code: 'x')
+          : true;
+      await handler.copySensitive('x', clearAfter: const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 5));
+      answer = (_) => true;
+      leave();
+      comeBack();
+      await tester.pump();
+      expect(clears(), 2);
+    });
+
     test('refuses a time that is not positive', () {
       expect(
         handler.copySensitive('x', clearAfter: Duration.zero),
@@ -257,6 +310,25 @@ void main() {
       ]);
       answer = (_) => false;
       expect(await handler.setOverlayBlocking(enabled: true), isFalse);
+    });
+
+    test('say whether they are on', () async {
+      final asked = <Object?>[];
+      answer = (call) {
+        asked.add(call.arguments);
+        return call.arguments == 'iosScreenshots';
+      };
+      expect(await handler.isOverlayBlocked(), isFalse);
+      expect(await handler.isScreenControlBlocked(), isFalse);
+      expect(await handler.isScreenshotBlocked(), isTrue);
+      expect(asked, [
+        'overlays',
+        'screenControl',
+        'screenshots',
+        'iosScreenshots',
+      ]);
+      await handler.trustCurrentDevice();
+      expect(calls.last.method, 'trustCurrentDevice');
     });
   });
 
@@ -347,6 +419,152 @@ void main() {
       await tester.pump(const Duration(hours: 1));
       expect(sent, ['hooks']);
     });
+  });
+
+  group('SecurityReporting, when things go wrong', () {
+    ThreatEvent found(
+      SecurityThreat threat, [
+      ThreatSource source = ThreatSource.local,
+    ]) =>
+        ThreatEvent(threat, ThreatStatus(ThreatState.detected, source: source));
+
+    testWidgets('a send that never ends fails, and keeps its report', (
+      tester,
+    ) async {
+      final events = StreamController<SecurityEvent>();
+      final sent = <List<String>>[];
+      final ids = <String>{};
+      final failures = <Object>[];
+      final reporting = SecurityReporting(
+        events.stream,
+        SecurityReporter(
+          onFailure: failures.add,
+          send: (reports) {
+            sent.add([for (final report in reports) report.name]);
+            ids.add(reports.first.id);
+            return sent.length == 1 ? Completer<void>().future : Future.value();
+          },
+        ),
+      );
+      events.add(found(SecurityThreat.root));
+      await tester.pump(const Duration(seconds: 2));
+      // Found while the first one is on its way: no second send at the same time.
+      events.add(found(SecurityThreat.hooks));
+      await tester.pump(const Duration(seconds: 20));
+      expect(sent, hasLength(1));
+      await tester.pump(const Duration(seconds: 10));
+      expect(failures.single, isA<TimeoutException>());
+      await tester.pump(const Duration(seconds: 5));
+      expect(sent, [
+        ['root'],
+        ['root', 'hooks'],
+      ]);
+      expect(ids, hasLength(1));
+      unawaited(reporting.stop());
+      unawaited(events.close());
+    });
+
+    testWidgets('what is found during a send is sent after it', (tester) async {
+      final events = StreamController<SecurityEvent>();
+      final sent = <List<String>>[];
+      final sending = Completer<void>();
+      final reporting = SecurityReporting(
+        events.stream,
+        SecurityReporter(
+          send: (reports) {
+            sent.add([for (final report in reports) report.name]);
+            return sent.length == 1 ? sending.future : Future.value();
+          },
+        ),
+      );
+      events.add(found(SecurityThreat.root));
+      await tester.pump(const Duration(seconds: 2));
+      events.add(found(SecurityThreat.hooks));
+      await tester.pump();
+      sending.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(sent, [
+        ['root'],
+        ['hooks'],
+      ]);
+      unawaited(reporting.stop());
+      unawaited(events.close());
+    });
+
+    testWidgets('stop during a send sends nothing more', (tester) async {
+      for (final fails in [false, true]) {
+        final events = StreamController<SecurityEvent>();
+        final sending = Completer<void>();
+        final failures = <Object>[];
+        var sends = 0;
+        final reporting = SecurityReporting(
+          events.stream,
+          SecurityReporter(
+            onFailure: failures.add,
+            send: (_) {
+              sends++;
+              return sending.future;
+            },
+          ),
+        );
+        // A check that failed is no report, and no uncaught error.
+        events.addError(StateError('check'));
+        events.add(found(SecurityThreat.root));
+        await tester.pump(const Duration(seconds: 2));
+        events.add(found(SecurityThreat.hooks));
+        await tester.pump();
+        unawaited(reporting.stop());
+        fails ? sending.completeError(StateError('x')) : sending.complete();
+        await tester.pump(const Duration(hours: 1));
+        expect(sends, 1);
+        expect(failures, isEmpty);
+        unawaited(events.close());
+      }
+    });
+
+    testWidgets('says who decided, if not the device', (tester) async {
+      final sent = <Map<String, Object?>>[];
+      final reporting = SecurityReporting(
+        Stream.fromIterable([
+          found(SecurityThreat.hooks),
+          found(SecurityThreat.root, ThreatSource.server),
+          found(SecurityThreat.emulator, ThreatSource.fallback),
+        ]),
+        SecurityReporter(
+          send: (reports) async => sent.addAll(reports.map((r) => r.toJson())),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      expect(sent.map((report) => report['source']), [
+        null,
+        'server',
+        'fallback',
+      ]);
+      unawaited(reporting.stop());
+      expect(
+        () => SecurityReporter(send: (_) async {}, sendTimeout: Duration.zero),
+        throwsArgumentError,
+      );
+    });
+  });
+
+  testWidgets('a system answer that never comes is unknown', (tester) async {
+    messenger.setMockMethodCallHandler(
+      channel,
+      (_) => Completer<Object?>().future,
+    );
+    final results = <ThreatStatus>[];
+    for (final threat in [
+      SecurityThreat.vpn,
+      SecurityThreat.passcodeNotSet,
+      SecurityThreat.devMode,
+    ]) {
+      unawaited(handler.checkThreat(threat).then(results.add));
+    }
+    await tester.pump(const Duration(seconds: 30));
+    const timeout = ThreatStatus(ThreatState.unknown, details: ['timeout']);
+    expect(results, [timeout, timeout, timeout]);
   });
 
   group('SecurityMode', () {

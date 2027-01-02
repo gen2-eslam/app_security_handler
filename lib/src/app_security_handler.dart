@@ -22,6 +22,7 @@ import 'security_mode.dart';
 import 'security_reporter.dart';
 import 'security_threat.dart';
 import 'sensitive_clipboard.dart';
+import 'server_verification.dart';
 import 'status_monitor.dart';
 import 'threat_checker.dart';
 import 'vpn_status.dart';
@@ -244,11 +245,15 @@ class AppSecurityHandler {
     SecurityThreat threat, {
     bool canReuse = false,
   }) async => switch (threat) {
-    SecurityThreat.vpn => VpnEvent(await checkVpn()).threatStatus,
-    SecurityThreat.passcodeNotSet => PasscodeEvent(
-      await checkPasscode(),
-    ).threatStatus,
-    SecurityThreat.devMode => DevModeEvent(await checkDevMode()).threatStatus,
+    SecurityThreat.vpn => await ThreatChecker.limited(
+      checkVpn().then((status) => VpnEvent(status).threatStatus),
+    ),
+    SecurityThreat.passcodeNotSet => await ThreatChecker.limited(
+      checkPasscode().then((status) => PasscodeEvent(status).threatStatus),
+    ),
+    SecurityThreat.devMode => await ThreatChecker.limited(
+      checkDevMode().then((status) => DevModeEvent(status).threatStatus),
+    ),
     _ when threat.onlyEvents => const ThreatStatus(
       ThreatState.unknown,
       details: ['onlyEvents'],
@@ -383,6 +388,27 @@ class AppSecurityHandler {
   /// needs.
   SecurityReporting startReporting(SecurityReporter reporter) =>
       SecurityReporting(onSecurityEvent, reporter);
+
+  /// Gets a proof from Google or Apple that is bound to [request], for one sensitive
+  /// action such as a payment.
+  ///
+  /// [request] is the exact text that you send to your server, and [challenge] is
+  /// a random text from your server, of at least 16 characters, that it accepts
+  /// once. The proof contains the SHA-256 hash of `challenge`, a dot, and the
+  /// base64url SHA-256 hash of [request]. See `doc/server_verification.md` for
+  /// what the server has to do.
+  ///
+  /// It proves that this app sent this request, not that the user wanted it. The
+  /// proof is new each time, and no local check takes its place.
+  ///
+  /// It uses `SecurityConfig.serverVerification`, and throws a [StateError]
+  /// without it. It throws an [ArgumentError] if [challenge] is too short, a
+  /// `PlatformException` if there is no proof, and a [TimeoutException] if it
+  /// takes too long. Decide yourself whether the action can go on then.
+  Future<IntegrityProof> proveRequest(
+    String request, {
+    required String challenge,
+  }) async => _threats.proveRequest(request, challenge: challenge);
 
   /// Accepts this device, this installation and the current fingerprints and
   /// faces from now on.

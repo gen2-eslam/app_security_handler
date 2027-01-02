@@ -18,6 +18,7 @@ class SecurityReport {
     required this.name,
     required this.state,
     this.details = const [],
+    this.source = ThreatSource.local,
   });
 
   /// Random. A report that is sent again keeps it, so your server can drop
@@ -35,18 +36,22 @@ class SecurityReport {
   /// Empty unless [SecurityReporter.includeDetails] is set.
   final List<String> details;
 
+  /// Who decided. In the JSON only if it was not the device alone.
+  final ThreatSource source;
+
   Map<String, Object?> toJson() => {
     'id': id,
     'time': time.toIso8601String(),
     'name': name,
     'state': state.name,
     'details': details,
+    if (source != ThreatSource.local) 'source': source.name,
   };
 }
 
 /// How to send the results of the checks to your server.
 class SecurityReporter {
-  /// Throws an [ArgumentError] if [maxQueued] is not positive.
+  /// Throws an [ArgumentError] if [maxQueued] or [sendTimeout] is not positive.
   SecurityReporter({
     required this.send,
     this.shouldReport = isDetected,
@@ -57,11 +62,15 @@ class SecurityReporter {
       Duration(seconds: 30),
       Duration(minutes: 2),
     ],
+    this.sendTimeout = const Duration(seconds: 30),
     this.maxQueued = 100,
     this.onFailure,
   }) {
     if (maxQueued < 1) {
       throw ArgumentError.value(maxQueued, 'maxQueued', 'must be positive');
+    }
+    if (sendTimeout <= Duration.zero) {
+      throw ArgumentError.value(sendTimeout, 'sendTimeout', 'must be positive');
     }
   }
 
@@ -72,8 +81,8 @@ class SecurityReporter {
   /// Which results to report, by default [isDetected].
   final bool Function(SecurityEvent event) shouldReport;
 
-  /// Whether to add what was found. It can name apps on the user's device, which
-  /// is personal data.
+  /// Whether to add what was found. It can name apps on the user's device, the
+  /// address of a proxy or who issued a certificate, which is personal data.
   final bool includeDetails;
 
   /// How long to collect results before they are sent together.
@@ -83,11 +92,15 @@ class SecurityReporter {
   /// for the next result.
   final List<Duration> retryDelays;
 
+  /// After this time, [send] counts as failed and the same reports are sent again
+  /// later. Your server can then get them twice: see [SecurityReport.id].
+  final Duration sendTimeout;
+
   /// When more reports wait, the oldest are dropped. They are only kept in
   /// memory, so they are lost when the app closes.
   final int maxQueued;
 
-  /// Called each time [send] throws.
+  /// Called each time [send] throws or takes too long.
   final void Function(Object error)? onFailure;
 
   static bool isDetected(SecurityEvent event) =>
@@ -134,6 +147,7 @@ class SecurityReporting {
         time: DateTime.now().toUtc(),
         name: event.name,
         state: event.state,
+        source: event.threatStatus.source,
         details: _reporter.includeDetails
             ? event.threatStatus.details
             : const [],
@@ -149,7 +163,10 @@ class SecurityReporting {
     final reports = List.of(_queue);
     _isSending = true;
     try {
-      await _reporter.send(List.unmodifiable(reports));
+      await _reporter
+          .send(List.unmodifiable(reports))
+          .timeout(_reporter.sendTimeout);
+      if (_isStopped) return;
       _failures = 0;
       // Some can be gone already, because the queue was full.
       final sent = {for (final report in reports) report.id};

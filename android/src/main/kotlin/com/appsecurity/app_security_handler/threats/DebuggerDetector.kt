@@ -24,7 +24,14 @@ internal class DebuggerDetector(
                 if (isTraced() && isStillTraced()) add("native")
                 if (isDebuggable) add("debuggable")
             }
-        return if (findings.isEmpty() && tracer == null) unknown() else resultOf(findings)
+        val missing =
+            when {
+                tracer == null -> "noStatus"
+                // Every app has at least one thread.
+                probe.threadIds().isEmpty() -> "noThreads"
+                else -> probe.limitation
+            }
+        return if (findings.isEmpty() && missing != null) unknown(missing) else resultOf(findings)
     }
 
     /** A debugger is attached to single threads, and the file of the process has only the main one. */

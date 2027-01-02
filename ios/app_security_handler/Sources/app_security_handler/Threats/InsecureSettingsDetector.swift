@@ -13,12 +13,12 @@ final class InsecureSettingsDetector: ConfigurableThreatDetector {
 
   func check(config: [String: Any]) -> DetectionResult {
     let accepted = config["acceptedSettings"] as? [String] ?? []
-    var findings = httpFindings
+    var findings = transportFindings
     if isOn(info["UIFileSharingEnabled"]) { findings.append("fileSharing") }
     return DetectionResult(findings: findings.filter { !accepted.contains($0) })
   }
 
-  private var httpFindings: [String] {
+  private var transportFindings: [String] {
     let transport = info["NSAppTransportSecurity"] as? [String: Any] ?? [:]
     var findings: [String] = []
     // iOS ignores the general key if one of the narrower ones is there.
@@ -35,6 +35,9 @@ final class InsecureSettingsDetector: ConfigurableThreatDetector {
     for (domain, value) in domains.sorted(by: { $0.key < $1.key }) {
       let rules = value as? [String: Any]
       if isOn(rules?["NSExceptionAllowsInsecureHTTPLoads"]) { findings.append("http:\(domain)") }
+      // Without the key, iOS needs TLS 1.2.
+      let version = rules?["NSExceptionMinimumTLSVersion"] as? String
+      if version == "TLSv1.0" || version == "TLSv1.1" { findings.append("tls:\(domain)") }
     }
     return findings
   }

@@ -45,10 +45,14 @@ abstract interface class SecurityPlatform {
   ///
   /// `provesBootloader` is whether the proof can say that the bootloader is
   /// locked. Throws a `PlatformException` if there is no proof.
+  ///
+  /// With [needsSavedKey], iOS only signs with a key that the server has. The code
+  /// of the exception is `appAttestNoKey` if there is none.
   Future<({IntegrityProof proof, bool provesBootloader})> requestIntegrityProof(
     String challenge, {
     required int? androidCloudProjectNumber,
     required bool androidKeyAttestation,
+    bool needsSavedKey = false,
   });
 
   /// Keeps the App Attest key for the next proof, or forgets it.

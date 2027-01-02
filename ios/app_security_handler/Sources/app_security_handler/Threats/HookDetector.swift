@@ -30,17 +30,12 @@ final class HookDetector: ThreatDetector {
 
   init(probe: ProcessProbe = ProcessProbe(), appFolder: String = Bundle.main.bundlePath) {
     self.probe = probe
-    self.appFolder = Self.withoutPrivate(appFolder)
-  }
-
-  /// `/var` is a link to `/private/var`, and iOS uses both names.
-  private static func withoutPrivate(_ path: String) -> String {
-    path.hasPrefix("/private/") ? String(path.dropFirst("/private".count)) : path
+    self.appFolder = FunctionScanner.withoutPrivate(appFolder)
   }
 
   /// What to search for a known name. Empty for the app's own files.
   private func searchable(_ path: String) -> String {
-    let path = Self.withoutPrivate(path)
+    let path = FunctionScanner.withoutPrivate(path)
     guard path.hasPrefix(appFolder + "/") else { return path.lowercased() }
     let file = path.split(separator: "/").last.map { $0.lowercased() } ?? ""
     let name = file.hasSuffix(".dylib") ? String(file.dropLast(".dylib".count)) : file
@@ -68,9 +63,10 @@ final class HookDetector: ThreatDetector {
   func check() -> DetectionResult {
     var findings = libraryFindings()
     let threads = probe.threadNames()
-    findings += Self.threads.filter { name in threads.contains { $0.hasPrefix(name) } }
+    findings += Self.threads.filter { name in threads?.contains { $0.hasPrefix(name) } == true }
       .map { "thread:\($0)" }
-    findings += probe.hiddenLibraries().map { "hidden:\($0)" }
+    let hidden = probe.hiddenLibraries()
+    findings += (hidden ?? []).map { "hidden:\($0)" }
     if probe.isLocalPortOpen(Self.fridaPort) { findings.append("port:\(Self.fridaPort)") }
     let modifiedCode = probe.modifiedCode()
     findings += (modifiedCode ?? []).filter { $0 != "generated" }.map { "code:\($0)" }
@@ -79,7 +75,11 @@ final class HookDetector: ThreatDetector {
     if !findings.isEmpty, modifiedCode?.contains("generated") == true {
       findings.append("code:generated")
     }
-    if findings.isEmpty && modifiedCode == nil { return .unknown() }
-    return DetectionResult(findings: findings)
+    guard findings.isEmpty else { return DetectionResult(findings: findings) }
+    // A part of the check is not a good answer.
+    if modifiedCode == nil { return .unknown("noCodeCheck") }
+    if hidden == nil { return .unknown("noLibraryList") }
+    if threads == nil { return .unknown("noThreads") }
+    return DetectionResult(findings: [])
   }
 }

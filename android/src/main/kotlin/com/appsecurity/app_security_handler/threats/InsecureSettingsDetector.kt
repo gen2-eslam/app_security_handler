@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.content.pm.PermissionInfo
 import android.security.NetworkSecurityPolicy
 import com.appsecurity.app_security_handler.detectors.DetectionResult
 
@@ -50,11 +51,15 @@ internal class InsecureSettingsDetector(
                         PackageManager.GET_SERVICES or PackageManager.GET_PROVIDERS,
                 )
             val activities = (info.activities.orEmpty().toList() + info.receivers.orEmpty())
-                .filter { it.exported && it.permission == null && it.name !in launcher }
-            val services = info.services.orEmpty().filter { it.exported && it.permission == null }
+                .filter { it.exported && isOpenToAll(packages, it.permission) && it.name !in launcher }
+            val services =
+                info.services.orEmpty()
+                    .filter { it.exported && isOpenToAll(packages, it.permission) }
             val providers =
                 info.providers.orEmpty().filter {
-                    it.exported && (it.readPermission == null || it.writePermission == null)
+                    it.exported &&
+                        (isOpenToAll(packages, it.readPermission) ||
+                            isOpenToAll(packages, it.writePermission))
                 }
             return AppSettings(
                 allowsBackup =
@@ -63,5 +68,18 @@ internal class InsecureSettingsDetector(
                 openComponents = (activities + services + providers).map { it.name },
             )
         }
+
+        /** Android gives a normal permission to every app that asks, without the user. */
+        fun isOpenToAll(
+            packages: PackageManager,
+            permission: String?,
+        ): Boolean =
+            permission == null ||
+                try {
+                    packages.getPermissionInfo(permission, 0).protection ==
+                        PermissionInfo.PROTECTION_NORMAL
+                } catch (_: PackageManager.NameNotFoundException) {
+                    false
+                }
     }
 }

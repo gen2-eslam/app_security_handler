@@ -1,7 +1,6 @@
 package com.appsecurity.app_security_handler.threats
 
 import com.appsecurity.app_security_handler.detectors.DetectionResult
-import com.appsecurity.app_security_handler.detectors.ThreatDetector
 import java.math.BigInteger
 import java.security.GeneralSecurityException
 import java.security.MessageDigest
@@ -21,10 +20,13 @@ internal class BootloaderDetector(
     private val isAnyRevoked: (List<BigInteger>) -> Boolean?,
     private val packageName: String,
     private val trustedRoots: Set<String> = GOOGLE_ROOTS,
-) : ThreatDetector {
+) : ConfigurableThreatDetector {
     override val id = "bootloader"
 
-    override fun check(): DetectionResult {
+    override fun check(config: Map<*, *>): DetectionResult {
+        val trustedBootKeys =
+            (config["trustedAndroidBootKeys"] as? List<*>).orEmpty()
+                .filterIsInstance<String>().map(String::lowercase).toSet()
         val challenge = ByteArray(32).also(SecureRandom()::nextBytes)
         val chain =
             try {
@@ -41,6 +43,7 @@ internal class BootloaderDetector(
             packageName,
             isFromGoogle(chain),
             isInDate(chain),
+            trustedBootKeys,
         ) {
             isAnyRevoked(chain.map { it.serialNumber })
         }
@@ -105,6 +108,7 @@ internal class BootloaderDetector(
             packageName: String,
             isFromGoogle: Boolean,
             isInDate: Boolean,
+            trustedBootKeys: Set<String> = emptySet(),
             isRevoked: () -> Boolean?,
         ): DetectionResult {
             if (!attestation.isFromHardware) return unknown("softwareAttestation")
@@ -114,7 +118,12 @@ internal class BootloaderDetector(
                     if (!root.isLocked) add("unlocked")
                     when (root.bootState) {
                         0 -> Unit
-                        1 -> add("selfSignedSystem")
+                        // Such as GrapheneOS, if the app knows its key. The rest must still
+                        // be proven.
+                        1 ->
+                            if (!root.isLocked || root.bootKey !in trustedBootKeys) {
+                                add("selfSignedSystem")
+                            }
                         2 -> add("unverifiedSystem")
                         else -> add("verificationFailed")
                     }

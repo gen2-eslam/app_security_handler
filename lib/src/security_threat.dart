@@ -193,8 +193,8 @@ enum ThreatSource {
   /// Your server, through `ServerVerification`.
   server,
 
-  /// A check on the device, because your server could not be reached. Someone
-  /// can block the network to cause this.
+  /// A check on the device, because your server could not be reached or gave no
+  /// verdict at all. Someone can block the network to cause this.
   fallback,
 }
 

@@ -26,11 +26,16 @@ class MethodChannelSecurity implements SecurityPlatform {
   );
   static const _callEvents = EventChannel('app_security_handler/ongoingCall');
 
+  /// An answer that is not a map says nothing, so the status becomes unknown. An
+  /// error here would also take away the answers of all other checks.
+  static Map<Object?, Object?>? _asMap(Object? answer) =>
+      answer is Map ? answer : null;
+
   @override
   Future<VpnStatus> checkVpn() async {
     try {
       return VpnStatus.fromMap(
-        await _methods.invokeMapMethod<Object?, Object?>('check', 'vpn'),
+        _asMap(await _methods.invokeMethod<Object?>('check', 'vpn')),
       );
     } on PlatformException {
       return const VpnStatus(VpnState.unknown);
@@ -41,7 +46,7 @@ class MethodChannelSecurity implements SecurityPlatform {
   Future<PasscodeStatus> checkPasscode() async {
     try {
       return PasscodeStatus.fromMap(
-        await _methods.invokeMapMethod<Object?, Object?>('check', 'passcode'),
+        _asMap(await _methods.invokeMethod<Object?>('check', 'passcode')),
       );
     } on PlatformException {
       return PasscodeStatus.unknown;
@@ -52,7 +57,7 @@ class MethodChannelSecurity implements SecurityPlatform {
   Future<DevModeStatus> checkDevMode() async {
     try {
       return DevModeStatus.fromMap(
-        await _methods.invokeMapMethod<Object?, Object?>('check', 'devMode'),
+        _asMap(await _methods.invokeMethod<Object?>('check', 'devMode')),
       );
     } on PlatformException {
       return DevModeStatus.unknown;
@@ -63,7 +68,7 @@ class MethodChannelSecurity implements SecurityPlatform {
   @override
   late final Stream<VpnStatus> onVpnChanged = _vpnEvents
       .receiveBroadcastStream()
-      .map((event) => VpnStatus.fromMap(event is Map ? event : null));
+      .map((event) => VpnStatus.fromMap(_asMap(event)));
 
   @override
   late final Stream<ScreenshotEvent> onScreenshot = _screenshotEvents
@@ -96,10 +101,12 @@ class MethodChannelSecurity implements SecurityPlatform {
   ) async {
     try {
       return ThreatStatus.fromMap(
-        await _methods.invokeMapMethod<Object?, Object?>('checkThreat', {
-          'id': threat.name,
-          'config': config.toMap(),
-        }),
+        _asMap(
+          await _methods.invokeMethod<Object?>('checkThreat', {
+            'id': threat.name,
+            'config': config.toMap(),
+          }),
+        ),
       );
     } on PlatformException {
       return const ThreatStatus(ThreatState.unknown);
@@ -115,6 +122,7 @@ class MethodChannelSecurity implements SecurityPlatform {
     String challenge, {
     required int? androidCloudProjectNumber,
     required bool androidKeyAttestation,
+    bool needsSavedKey = false,
   }) async {
     final map = (await _methods.invokeMapMethod<String, Object?>(
       'requestIntegrityProof',
@@ -122,6 +130,7 @@ class MethodChannelSecurity implements SecurityPlatform {
         'challenge': challenge,
         'cloudProjectNumber': androidCloudProjectNumber,
         if (androidKeyAttestation) 'keyAttestation': true,
+        if (needsSavedKey) 'needsSavedKey': true,
       },
     ))!;
     return (

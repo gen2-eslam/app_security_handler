@@ -8,8 +8,9 @@ import 'server_verification.dart';
 ///
 /// Everything is optional. A check without its values is `unknown`.
 class SecurityConfig {
-  /// Throws an [ArgumentError] if a certificate hash, [iosTeamId],
-  /// [minimumIosVersion] or [recheckInterval] is not valid.
+  /// Throws an [ArgumentError] if a certificate hash, also one of a trusted app,
+  /// a boot key, [iosTeamId], [minimumIosVersion] or [recheckInterval] is not
+  /// valid.
   SecurityConfig({
     this.mode = SecurityMode.production,
     this.androidPackageName,
@@ -27,6 +28,8 @@ class SecurityConfig {
     this.minimumAndroidSdk,
     this.minimumAndroidSecurityPatch,
     this.minimumIosVersion,
+    this.trustedAndroidBootKeys = const [],
+    this.acceptCustomAndroidSystem = false,
   }) {
     for (final hash in androidCertificateHashes) {
       if (!_isSha256(hash)) {
@@ -34,6 +37,25 @@ class SecurityConfig {
           hash,
           'androidCertificateHashes',
           'must be the base64 of a SHA-256 hash',
+        );
+      }
+    }
+    for (final key in trustedAndroidBootKeys) {
+      if (!RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(key)) {
+        throw ArgumentError.value(
+          key,
+          'trustedAndroidBootKeys',
+          'must be a SHA-256 hash as 64 hex characters',
+        );
+      }
+    }
+    for (final app in [...trustedAccessibilityApps, ...trustedKeyboards]) {
+      final colon = app.indexOf(':');
+      if (colon >= 0 && !_isSha256(app.substring(colon + 1))) {
+        throw ArgumentError.value(
+          app,
+          'trustedAccessibilityApps or trustedKeyboards',
+          'must have the base64 of a SHA-256 hash after the colon',
         );
       }
     }
@@ -103,14 +125,22 @@ class SecurityConfig {
   ///
   /// It is only for the checks whose answer can change while the app is open:
   /// root, hooks, debugger, ADB, Wi-Fi, location, automation, traffic
-  /// interception, keyboard and accessibility services. A check that your server
-  /// decides is not repeated. A short interval uses more battery.
+  /// interception, keyboard and accessibility services. Your server is not
+  /// asked each time: a check that it decides uses its last verdict, or the device
+  /// answers. Only a good verdict older than an hour, or than
+  /// `ServerVerification.reuseFor` if that is longer, is asked for again. A short
+  /// interval uses more battery.
   final Duration? recheckInterval;
 
   /// The package names of accessibility apps to accept from any source.
+  ///
+  /// Another app can use the same name. To accept only the real one, add a colon
+  /// and the base64 SHA-256 hash of its certificate, like those in
+  /// [androidCertificateHashes]: `com.example.reader:<hash>`.
   final List<String> trustedAccessibilityApps;
 
-  /// The package names of keyboards to accept from any source.
+  /// The package names of keyboards to accept from any source, if you want with
+  /// a hash as in [trustedAccessibilityApps].
   final List<String> trustedKeyboards;
 
   /// The findings of [SecurityThreat.insecureSettings] to leave out, exactly as
@@ -128,6 +158,21 @@ class SecurityConfig {
   /// The lowest iOS version for [SecurityThreat.outdatedSystem], such as
   /// `17.4`.
   final String? minimumIosVersion;
+
+  /// The keys of other Android systems to accept in [SecurityThreat.bootloader],
+  /// as the 64 hex characters that their makers publish, such as those of
+  /// GrapheneOS.
+  ///
+  /// The bootloader must still be locked, and the hardware must prove all of it.
+  /// The server's verdict does not use this.
+  final List<String> trustedAndroidBootKeys;
+
+  /// Whether [SecurityThreat.root] accepts an Android system that people built
+  /// themselves: test keys and a debuggable build are then no finding. Everything
+  /// else still is.
+  ///
+  /// Such systems often allow root, so leave it off unless your users need them.
+  final bool acceptCustomAndroidSystem;
 
   /// What the native side needs.
   Map<String, Object?> toMap() => {
@@ -148,6 +193,8 @@ class SecurityConfig {
       null => null,
     },
     'minimumIosVersion': minimumIosVersion,
+    'trustedAndroidBootKeys': trustedAndroidBootKeys,
+    'acceptCustomAndroidSystem': acceptCustomAndroidSystem,
   };
 
   static bool _isSha256(String text) {

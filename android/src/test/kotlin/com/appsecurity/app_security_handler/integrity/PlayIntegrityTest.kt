@@ -116,4 +116,15 @@ internal class PlayIntegrityTest {
         assertEquals(listOf(-3, -16), errors.map { (it as StandardIntegrityException).errorCode })
         assertEquals(0, proofs.size)
     }
+
+    @Test
+    fun `tells which error it was`() {
+        val quota = failure(-8)
+        `when`(quota.isRemediable).thenReturn(false)
+        assertEquals(
+            mapOf<String, Any>("errorCode" to -8, "isRemediable" to false),
+            PlayIntegrity.detailsOf(quota),
+        )
+        assertEquals(null, PlayIntegrity.detailsOf(IllegalStateException()))
+    }
 }

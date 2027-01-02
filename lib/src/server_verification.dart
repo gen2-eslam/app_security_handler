@@ -7,7 +7,8 @@ import 'package:flutter/foundation.dart';
 ///
 /// Optional. The server then answers instead of the local checks for
 /// `appIntegrity`, `unofficialStore`, `root`, `bootloader` and `emulator`. If it
-/// gives no answer, or cannot be reached, the local checks run as before.
+/// gives no answer, or cannot be reached, the local checks run as before. Only a
+/// bad verdict stays until the server gives another one.
 ///
 /// See `doc/server_verification.md` for what the server has to do.
 class ServerVerification {
@@ -73,7 +74,7 @@ class ServerVerification {
 }
 
 /// What your server found. Null means that it does not know, so the local check
-/// decides.
+/// decides. If it knows nothing at all, that is a `ThreatSource.fallback`.
 @immutable
 class ServerVerdict {
   const ServerVerdict({

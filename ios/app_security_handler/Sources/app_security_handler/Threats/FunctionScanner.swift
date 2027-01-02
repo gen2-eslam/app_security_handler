@@ -38,10 +38,11 @@ enum FunctionScanner {
 
   /// Each library calls the functions of other libraries through a table.
   private static func changedTables(in bundlePath: String) -> [String] {
+    let folder = withoutPrivate(bundlePath) + "/"
     var known: [UInt: Bool] = [:]
     return (0..<_dyld_image_count()).compactMap { index in
       guard let name = _dyld_get_image_name(index).map({ String(cString: $0) }),
-        name.contains(bundlePath), let header = _dyld_get_image_header(index)
+        withoutPrivate(name).hasPrefix(folder), let header = _dyld_get_image_header(index)
       else { return nil }
       let slide = _dyld_get_image_vmaddr_slide(index)
       let isChanged = pointerTables(of: header, slide: slide).contains { table in
@@ -91,9 +92,14 @@ enum FunctionScanner {
     return isFromJailbreak(String(cString: path))
   }
 
+  /// `/var` is a link to `/private/var`, and iOS uses both names.
+  static func withoutPrivate(_ path: String) -> String {
+    path.hasPrefix("/private/") ? String(path.dropFirst("/private".count)) : path
+  }
+
   /// Where no app and no part of iOS has libraries.
   static func isFromJailbreak(_ path: String, onMac: Bool = isMac) -> Bool {
-    let path = path.hasPrefix("/private/") ? String(path.dropFirst("/private".count)) : path
+    let path = withoutPrivate(path)
     #if targetEnvironment(simulator)
       // Where the Mac keeps the libraries of iOS 27 and later.
       if path.hasPrefix("/var/run/com.apple.security.cryptexd/") { return false }

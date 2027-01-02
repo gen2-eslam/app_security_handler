@@ -7,8 +7,26 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 
+/** The result of comparing the code in memory with its files. */
+internal data class CodeCheck(
+    /** The libraries whose code differs. */
+    val modified: List<String>,
+    /** The important ones, such as libc.so, that could not be compared. */
+    val unchecked: List<String> = emptyList(),
+)
+
 /** What the checks read from the system. Tests replace it. */
 internal open class DeviceProbe {
+    /**
+     * Whether it reads without the functions of Java. This one does not, so a tool that hides
+     * something can answer for it.
+     */
+    open val isDirect: Boolean = false
+
+    /** Why finding nothing is not a good answer with this probe, or null if it is. */
+    val limitation: String?
+        get() = if (isDirect) null else NO_NATIVE_CODE
+
     open fun exists(path: String): Boolean = File(path).exists()
 
     /** The lines of a file such as /proc/self/maps, or null if it cannot be read. */
@@ -44,11 +62,8 @@ internal open class DeviceProbe {
     /** What the open files of this process point to. */
     open fun openFiles(): List<String> = emptyList()
 
-    /**
-     * The libraries whose code in memory differs from their file, or null if that
-     * cannot be checked.
-     */
-    open fun modifiedCode(): List<String>? = null
+    /** Null if no code can be compared with its file. */
+    open fun checkCode(): CodeCheck? = null
 
     /** Whether a library was loaded from memory, and not from a file. */
     open fun hasLibraryInMemory(): Boolean = false
@@ -90,4 +105,8 @@ internal open class DeviceProbe {
         } catch (_: LinkageError) {
             false
         }
+
+    companion object {
+        const val NO_NATIVE_CODE = "noNativeCode"
+    }
 }

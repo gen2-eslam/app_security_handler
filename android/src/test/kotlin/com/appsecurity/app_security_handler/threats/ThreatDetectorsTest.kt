@@ -1,6 +1,8 @@
 package com.appsecurity.app_security_handler.threats
 
 import android.content.SharedPreferences
+import android.content.pm.InstallSourceInfo
+import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.net.ConnectivityManager
@@ -19,6 +21,7 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 private class FakeProbe(
     private val files: Set<String> = emptySet(),
@@ -27,36 +30,43 @@ private class FakeProbe(
     private val properties: Map<String, String> = emptyMap(),
     private val openPort: Int? = null,
     private val classes: Set<String> = emptySet(),
-    private val openFiles: List<String> = emptyList(),
-    private val modifiedCode: List<String>? = emptyList(),
+    private val openFiles: List<String> = listOf("/dev/null"),
+    private val code: CodeCheck? = CodeCheck(emptyList()),
     private val changedFunctions: List<String> = emptyList(),
     private val differentAnswers: List<String> = emptyList(),
     private val libraryInMemory: Boolean = false,
-    private val threadIds: List<String> = emptyList(),
+    private val threadIds: List<String> = listOf("11"),
+    private val broken: Set<String> = emptySet(),
+    override val isDirect: Boolean = true,
 ) : DeviceProbe() {
-    override fun exists(path: String) = path in files
+    override fun exists(path: String) = (path in files).also { fail("exists") }
 
-    override fun lines(path: String) = contents[path]
+    /** For the sources that a test wants to fail. */
+    private fun fail(source: String) {
+        if (source in broken) throw UnsatisfiedLinkError()
+    }
 
-    override fun threadNames() = threads
+    override fun lines(path: String) = contents[path].also { fail(path) }
+
+    override fun threadNames() = threads.also { fail("threads") }
 
     override fun threadIds() = threadIds
 
     override fun hasLibraryInMemory() = libraryInMemory
 
-    override fun property(name: String) = properties[name].orEmpty()
+    override fun property(name: String) = properties[name].orEmpty().also { fail("property") }
 
     override fun isLocalPortOpen(port: Int) = port == openPort
 
     override fun hasClass(name: String) = name in classes
 
-    override fun openFiles() = openFiles
+    override fun openFiles() = openFiles.also { fail("files") }
 
-    override fun modifiedCode() = modifiedCode
+    override fun checkCode() = code.also { fail("code") }
 
-    override fun changedFunctions() = changedFunctions
+    override fun changedFunctions() = changedFunctions.also { fail("functions") }
 
-    override fun differentAnswers() = differentAnswers
+    override fun differentAnswers() = differentAnswers.also { fail("answers") }
 
     companion object {
         val CLEAN =
@@ -120,7 +130,6 @@ internal class ThreatDetectorsTest {
             )
         for (line in listOf(
             "21 1 253:0 / / rw,relatime master:1 - ext4 /dev/block/dm-0 rw,seclabel",
-            "22 21 253:4 / /vendor rw,relatime - ext4 /dev/block/dm-4 ro,seclabel",
             // After "adb remount", as an app sees it.
             "23 21 0:40 / /system ro,noatime master:9 - overlay overlay rw,seclabel,lowerdir=/system",
         )) {
@@ -135,7 +144,110 @@ internal class ThreatDetectorsTest {
                 "31 21 0:20 / /apex rw,nosuid - tmpfs tmpfs rw,seclabel",
                 "32 21 0:21 / /system/other rw - tmpfs tmpfs rw",
                 "33 21 0:22 / /system rw",
+                // Nobody can write to a file system that is read-only itself.
+                "34 21 253:4 / /vendor rw,relatime - ext4 /dev/block/dm-4 ro,seclabel",
                 "",
+            ),
+        )
+    }
+
+    @Test
+    fun `an app can accept a system that people build themselves`() {
+        val accepts = mapOf("acceptCustomAndroidSystem" to true)
+
+        fun check(
+            config: Map<String, Any>,
+            files: Set<String> = emptySet(),
+            debuggable: String = "1",
+        ) = RootDetector(
+            FakeProbe(files = files, properties = mapOf("ro.debuggable" to debuggable)),
+            { false }, "test-keys", null,
+        ).check(config)
+        assertEquals(detected("build:test-keys", "property:ro.debuggable"), check(emptyMap()))
+        assertEquals(clean, check(accepts))
+        // Everything else still counts.
+        assertEquals(detected("file:/sbin/su"), check(accepts, setOf("/sbin/su")))
+        val openAdb = FakeProbe(properties = mapOf("ro.adb.secure" to "0"))
+        assertEquals(
+            detected("property:ro.adb.secure"),
+            RootDetector(openAdb, { false }, "test-keys", null).check(accepts),
+        )
+    }
+
+    @Test
+    fun `the manifest lets the app see every root app`() {
+        val manifest = java.io.File("src/main/AndroidManifest.xml").readText()
+        for (app in RootDetector.ROOT_APPS) {
+            assertEquals(true, "<package android:name=\"$app\" />" in manifest, app)
+        }
+    }
+
+    @Test
+    fun `a source that fails hides nothing and is no good answer`() {
+        val failed = unknown("error:UnsatisfiedLinkError")
+        for (source in listOf("/proc/self/maps", "threads", "files", "code", "functions", "answers")) {
+            assertEquals(failed, HookDetector(FakeProbe(broken = setOf(source))).check(), source)
+            assertEquals(
+                detected("port:27042"),
+                HookDetector(FakeProbe(broken = setOf(source), openPort = 27042)).check(),
+                source,
+            )
+        }
+        val brokenApps = { _: String -> throw UnsatisfiedLinkError() }
+        assertEquals(failed, RootDetector(FakeProbe(), brokenApps, null, null).check())
+        assertEquals(
+            detected("file:/sbin/su"),
+            RootDetector(FakeProbe(files = setOf("/sbin/su")), brokenApps, null, null).check(),
+        )
+        for (source in listOf("exists", "property", "/sys/fs/selinux/enforce")) {
+            val probe = FakeProbe(broken = setOf(source))
+            assertEquals(failed, RootDetector(probe, { false }, null, null).check(), source)
+            assertEquals(
+                detected("app:com.topjohnwu.magisk"),
+                RootDetector(probe, { it == "com.topjohnwu.magisk" }, null, null).check(),
+                source,
+            )
+        }
+        val pixel = EmulatorDetector.BuildInfo("", "", "", "", "", "", "")
+        for (source in listOf("exists", "property")) {
+            val probe = FakeProbe(broken = setOf(source))
+            assertEquals(failed, EmulatorDetector(probe, pixel).check(), source)
+            assertEquals(
+                detected("renderer:swiftshader"),
+                EmulatorDetector(probe, pixel, renderer = { "SwiftShader" }).check(),
+                source,
+            )
+        }
+        assertEquals(unknown("noThreads"), HookDetector(FakeProbe(threadIds = emptyList())).check())
+        assertEquals(unknown("noOpenFiles"), HookDetector(FakeProbe(openFiles = emptyList())).check())
+        val config = mapOf("androidCertificateHashes" to listOf("good"))
+        val fails = { throw UnsatisfiedLinkError() }
+        assertEquals(detected("apk:bad"), AppIntegrityDetector("a", { setOf("bad") }, fails).check(config))
+        assertEquals(
+            detected("certificate:bad"),
+            AppIntegrityDetector("a", fails, { setOf("bad") }).check(config),
+        )
+        assertEquals(failed, AppIntegrityDetector("a", { setOf("good") }, fails).check(config))
+        assertEquals(failed, AppIntegrityDetector("a", fails, { setOf("good") }).check(config))
+    }
+
+    @Test
+    fun `an app on an added card is treated like any other`() {
+        val folder = "/mnt/expand/57f8f4bc-abf4/app/~~xlSpDa==/com.app-Q=="
+        fun check(file: String) =
+            HookDetector(
+                FakeProbe(
+                    contents =
+                        mapOf("/proc/self/maps" to listOf("7f0-7f1 r-xp 0 fe:00 1 $folder/$file")),
+                ),
+            ).check()
+        assertEquals(clean, check("lib/arm64/libapp.so"))
+        assertEquals(detected("library:frida"), check("lib/arm64/libfrida-gadget.so"))
+        assertEquals(
+            setOf("$folder/base.apk", "/data/app/x/base.apk"),
+            AppIntegrityDetector.apkPaths(
+                listOf("7f0-7f1 r--p 0 fe:00 1 $folder/base.apk", "7f0-7f1 r--p 0 fe:00 1 /mnt/expand/base.apk"),
+                "/data/app/x/base.apk", "com.app",
             ),
         )
     }
@@ -234,7 +346,7 @@ internal class ThreatDetectorsTest {
     fun `hooks without a known name are found in the code and the open files`() {
         assertEquals(
             detected("code:libc.so", "code:libart.so"),
-            HookDetector(FakeProbe(modifiedCode = listOf("libc.so", "libart.so"))).check(),
+            HookDetector(FakeProbe(code = CodeCheck(listOf("libc.so", "libart.so")))).check(),
         )
         assertEquals(
             detected("pipe"),
@@ -252,7 +364,31 @@ internal class ThreatDetectorsTest {
             detected("library:memory"),
             HookDetector(FakeProbe(libraryInMemory = true)).check(),
         )
-        assertEquals(UNKNOWN, HookDetector(FakeProbe(modifiedCode = null)).check().state)
+        assertEquals(UNKNOWN, HookDetector(FakeProbe(code = null)).check().state)
+    }
+
+    @Test
+    fun `hooks are unknown when important code could not be compared`() {
+        val unchecked = listOf("libc.so", "libart.so")
+        assertEquals(
+            unknown("uncheckedCode:libc.so"),
+            HookDetector(FakeProbe(code = CodeCheck(emptyList(), unchecked))).check(),
+        )
+        assertEquals(
+            detected("code:libapp.so"),
+            HookDetector(FakeProbe(code = CodeCheck(listOf("libapp.so"), unchecked))).check(),
+        )
+    }
+
+    @Test
+    fun `the methods that every result goes through are watched`() {
+        val names = NativeProbe.ownMethods().map { "${it.declaringClass.simpleName}.${it.name}" }
+        for (name in listOf(
+            "ThreatChecks.check", "ThreatChannel.handle", "DetectionResult.toMap",
+            "HookDetector.check", "NativeProbe.nativeExists",
+        )) {
+            assertTrue(name in names, name)
+        }
     }
 
     @Test
@@ -321,7 +457,10 @@ internal class ThreatDetectorsTest {
         assertEquals(detected("java"), check(java = true))
         assertEquals(detected("native"), check(tracer = "4321"))
         assertEquals(detected("debuggable"), check(debuggable = true))
-        assertEquals(UNKNOWN, check(tracer = null).state)
+        assertEquals(unknown("noStatus"), check(tracer = null))
+        val noThreads = FakeProbe(threadIds = emptyList())
+        assertEquals(unknown("noThreads"), DebuggerDetector(noThreads, false) { false }.check())
+        assertEquals(detected("java"), DebuggerDetector(noThreads, false) { true }.check())
     }
 
     @Test
@@ -337,6 +476,8 @@ internal class ThreatDetectorsTest {
             var now = 0
             val changing =
                 object : DeviceProbe() {
+                    override val isDirect = true
+
                     override fun lines(path: String) = probe(states[now]).lines(path)
 
                     override fun threadIds() = probe(states[now]).threadIds()
@@ -363,7 +504,7 @@ internal class ThreatDetectorsTest {
             check { listOf("Goldfish 3-axis Accelerometer", "Goldfish 3-axis Gyroscope") },
         )
         assertEquals(clean, check { listOf("LSM6DSO Accelerometer", "Game Rotation Vector Sensor") })
-        assertEquals(clean, check { throw IllegalStateException() })
+        assertEquals(unknown("error:IllegalStateException"), check { throw IllegalStateException() })
     }
 
     @Test
@@ -500,6 +641,16 @@ internal class ThreatDetectorsTest {
             detected("app:com.bignox.app"),
             check(listOf("com.bignox.app")) { error("no driver") },
         )
+        assertEquals(unknown("error:IllegalStateException"), check { error("no driver") })
+        val noApps = { error("no apps") }
+        assertEquals(
+            detected("hardware:ranchu"),
+            EmulatorDetector(FakeProbe(), phone.copy(hardware = "ranchu"), noApps).check(),
+        )
+        assertEquals(
+            unknown("error:IllegalStateException"),
+            EmulatorDetector(FakeProbe(), phone, noApps).check(),
+        )
     }
 
     @Test
@@ -508,7 +659,7 @@ internal class ThreatDetectorsTest {
             config: Map<String, Any>,
             hashes: Set<String> = setOf("good"),
             fileHashes: Set<String?> = setOf("good"),
-        ) = AppIntegrityDetector("com.app", { fileHashes }) { hashes }.check(config)
+        ) = AppIntegrityDetector("com.app", { fileHashes }, { hashes }).check(config)
         val expected =
             mapOf("androidPackageName" to "com.app", "androidCertificateHashes" to listOf("good"))
         assertEquals(clean, check(expected))
@@ -539,6 +690,70 @@ internal class ThreatDetectorsTest {
         assertEquals(clean, check("com.huawei.appmarket", "com.huawei.appmarket"))
         assertEquals(detected("installer:com.huawei.appmarket"), check("com.huawei.appmarket"))
         assertEquals(detected("installer:none"), check(null))
+    }
+
+    @Test
+    fun `the installer is not believed when a computer named it`() {
+        fun installer(
+            installing: String?,
+            initiating: String?,
+        ): String? {
+            val source = mock(InstallSourceInfo::class.java)
+            `when`(source.installingPackageName).thenReturn(installing)
+            `when`(source.initiatingPackageName).thenReturn(initiating)
+            val packages = mock(PackageManager::class.java)
+            `when`(packages.getInstallSourceInfo("app")).thenReturn(source)
+            return UnofficialStoreDetector.installerOf(packages, "app")
+        }
+        val play = "com.android.vending"
+        val adb = "com.android.shell"
+        assertEquals(play, installer(play, play))
+        // "adb install -i com.android.vending"
+        assertEquals(adb, installer(play, adb))
+        assertEquals(null, installer(null, adb))
+        // Android 11 does not know who started an installation from before the update to it.
+        assertEquals(play, installer(play, null))
+        // The maker of a phone can start an installation for a store.
+        assertEquals(play, installer(play, "com.maker.setup"))
+    }
+
+    @Test
+    fun `without the native library nothing found is not a good answer`() {
+        val java = FakeProbe(isDirect = false)
+        val missing = unknown("noNativeCode")
+        val phone =
+            EmulatorDetector.BuildInfo("qcom", "maker/phone:16", "phone", "Phone 1", "Maker")
+        val config = mapOf("androidCertificateHashes" to listOf("good"))
+
+        fun integrity(
+            fileHash: String?,
+            config: Map<String, Any>,
+        ) = AppIntegrityDetector("a", { setOf(fileHash) }, { setOf("good") }, java.isDirect)
+            .check(config)
+        assertEquals(missing, root(java))
+        assertEquals(missing, DebuggerDetector(java, false) { false }.check())
+        assertEquals(missing, EmulatorDetector(java, phone).check())
+        assertEquals(missing, integrity("good", config))
+
+        // What was found still counts.
+        assertEquals(
+            detected("file:/sbin/su"),
+            root(FakeProbe(files = setOf("/sbin/su"), isDirect = false)),
+        )
+        assertEquals(detected("java"), DebuggerDetector(java, false) { true }.check())
+        assertEquals(
+            detected("hardware:ranchu"),
+            EmulatorDetector(java, phone.copy(hardware = "ranchu")).check(),
+        )
+        assertEquals(detected("apk:bad"), integrity("bad", config))
+        // Nothing was read for the name of the package.
+        assertEquals(clean, integrity(null, mapOf("androidPackageName" to "a")))
+    }
+
+    @Test
+    fun `a library that cannot be loaded is noticed`() {
+        // There is none for the computer that runs this test.
+        assertEquals(false, NativeProbe.create().isDirect)
     }
 
     @Test
@@ -650,6 +865,15 @@ internal class ThreatDetectorsTest {
         assertEquals(UNKNOWN, wifi(WifiInfo.SECURITY_TYPE_UNKNOWN).state)
         assertEquals(UNKNOWN, wifi(null).state)
         assertEquals(UNKNOWN, wifi(WifiInfo.SECURITY_TYPE_OPEN, sdk = 30).state)
+    }
+
+    @Test
+    fun `wifi is unknown when Android does not describe the network`() {
+        val manager = mock(ConnectivityManager::class.java)
+        assertEquals(clean, WifiDetector(manager, 34).check())
+        val network = mock(Network::class.java)
+        `when`(manager.activeNetwork).thenReturn(network)
+        assertEquals(unknown("noNetworkDetails"), WifiDetector(manager, 34).check())
     }
 
     @Test

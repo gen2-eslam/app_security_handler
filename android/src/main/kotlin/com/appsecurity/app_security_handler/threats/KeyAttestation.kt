@@ -13,7 +13,12 @@ internal data class KeyAttestation(
     /** The apps that Android made the key for. Empty if it does not say. */
     val packages: List<String> = emptyList(),
 ) {
-    data class RootOfTrust(val isLocked: Boolean, val bootState: Int)
+    /** [bootKey] is the hash of the key that signed the system, as lower case hex. */
+    data class RootOfTrust(
+        val isLocked: Boolean,
+        val bootState: Int,
+        val bootKey: String = "",
+    )
 
     companion object {
         const val OID = "1.3.6.1.4.1.11129.2.1.17"
@@ -31,7 +36,13 @@ internal data class KeyAttestation(
             val rootOfTrust =
                 fields[7].children().firstOrNull { it.tag == ROOT_OF_TRUST_TAG }
                     ?.children()?.single()?.children()
-                    ?.let { RootOfTrust(it[1].value.single() != 0.toByte(), it[2].value.single().toInt()) }
+                    ?.let {
+                        RootOfTrust(
+                            it[1].value.single() != 0.toByte(),
+                            it[2].value.single().toInt(),
+                            it[0].value.joinToString("") { byte -> "%02x".format(byte) },
+                        )
+                    }
             return KeyAttestation(
                 fields[1].value.single() != 0.toByte(),
                 fields[4].value,

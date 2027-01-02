@@ -2,7 +2,7 @@ group = "com.appsecurity.app_security_handler"
 version = "1.0-SNAPSHOT"
 
 buildscript {
-    val kotlinVersion = "2.4.0"
+    val kotlinVersion = "2.4.21"
     repositories {
         google()
         mavenCentral()
@@ -88,5 +88,5 @@ dependencies {
     testImplementation("org.jetbrains.kotlin:kotlin-test")
     testImplementation("org.mockito:mockito-core:5.0.0")
     // Android has it, but only as a stub in unit tests.
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20261213")
 }

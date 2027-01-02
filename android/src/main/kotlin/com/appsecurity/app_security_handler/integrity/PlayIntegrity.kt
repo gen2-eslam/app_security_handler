@@ -89,6 +89,12 @@ internal class PlayIntegrity(
             )
         }
 
+        /** What tells a mistake in the setup from a problem that passes. Null for other errors. */
+        fun detailsOf(error: Exception): Map<String, Any>? =
+            (error as? StandardIntegrityException)?.let {
+                mapOf("errorCode" to it.errorCode, "isRemediable" to it.isRemediable)
+            }
+
         private fun isExpired(error: Exception) =
             (error as? StandardIntegrityException)?.errorCode ==
                 StandardIntegrityErrorCode.INTEGRITY_TOKEN_PROVIDER_INVALID

@@ -56,48 +56,37 @@ internal class EmulatorDetector(
 
     override val id = "emulator"
 
-    override fun check(): DetectionResult =
-        resultOf(
-            (build.findings() + systemBuild().findings()).distinct() +
-                PROPERTIES.filter { probe.property(it) == "1" }.map { "property:$it" } +
-                FILES.filter(probe::exists).map { "file:$it" } +
-                systemApps().filter { app -> APPS.any(app::startsWith) }.map { "app:$it" } +
-                rendererFindings() + sensorFindings(),
+    override fun check(): DetectionResult {
+        val sources = Sources()
+        val apps = sources.read(systemApps).orEmpty()
+        val driver = sources.read(renderer).orEmpty().lowercase()
+        val sensorNames = sources.read(sensors).orEmpty()
+        fun property(name: String) = sources.read { probe.property(name) }.orEmpty()
+        return sources.answer(
+            (build.findings() + systemBuild(::property).findings()).distinct() +
+                PROPERTIES.filter { property(it) == "1" }.map { "property:$it" } +
+                FILES.filter { path -> sources.read { probe.exists(path) } == true }
+                    .map { "file:$it" } +
+                apps.filter { app -> APPS.any(app::startsWith) }.map { "app:$it" } +
+                RENDERERS.filter { it in driver }.take(1).map { "renderer:$it" } +
+                // The emulator of Android names its sensors like this, whatever the system
+                // calls itself.
+                listOf("sensor:goldfish").filter {
+                    sensorNames.any { name -> name.startsWith("Goldfish ") }
+                },
+            probe.limitation,
         )
-
-    private fun rendererFindings(): List<String> {
-        val name = orElse("", renderer).lowercase()
-        return RENDERERS.filter { it in name }.take(1).map { "renderer:$it" }
     }
 
-    /** The emulator of Android names its sensors like this, whatever the system calls itself. */
-    private fun sensorFindings(): List<String> =
-        if (orElse(emptyList(), sensors).any { it.startsWith("Goldfish ") }) {
-            listOf("sensor:goldfish")
-        } else {
-            emptyList()
-        }
-
-    /** The other signs still count if a driver fails. */
-    private fun <T> orElse(
-        default: T,
-        read: () -> T,
-    ): T =
-        try {
-            read()
-        } catch (_: RuntimeException) {
-            default
-        }
-
-    private fun systemBuild() =
+    private fun systemBuild(property: (String) -> String) =
         BuildInfo(
-            hardware = probe.property("ro.hardware"),
-            fingerprint = probe.property("ro.build.fingerprint"),
-            product = probe.property("ro.product.name"),
-            model = probe.property("ro.product.model"),
-            manufacturer = probe.property("ro.product.manufacturer"),
-            brand = probe.property("ro.product.brand"),
-            device = probe.property("ro.product.device"),
+            hardware = property("ro.hardware"),
+            fingerprint = property("ro.build.fingerprint"),
+            product = property("ro.product.name"),
+            model = property("ro.product.model"),
+            manufacturer = property("ro.product.manufacturer"),
+            brand = property("ro.product.brand"),
+            device = property("ro.product.device"),
         )
 
     private companion object {

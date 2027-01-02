@@ -4,6 +4,7 @@ import 'platform/security_platform.dart';
 import 'security_config.dart';
 import 'security_mode.dart';
 import 'security_threat.dart';
+import 'server_verification.dart';
 import 'server_verifier.dart';
 import 'status_monitor.dart';
 
@@ -42,9 +43,33 @@ class ThreatChecker {
   /// The checks to run when the app does not ask for a certain one.
   Set<SecurityThreat> get enabled => _config.threats ?? SecurityThreat.standard;
 
-  Duration? _intervalOf(SecurityThreat threat) {
-    final isLocal = _server == null || !threat.byServer;
-    return isLocal && threat.repeats ? _config.recheckInterval : null;
+  /// For a repeat: uses the verdict that is there, or checks locally if the server
+  /// gave none. See [ServerVerifier.repeat].
+  Future<ThreatStatus> _repeat(SecurityThreat threat) async {
+    final server = _server;
+    if (server == null || !threat.byServer) return _checkLocally(threat);
+    return _orLocally(threat, await server.repeat(threat));
+  }
+
+  /// [answer] is null if the server gave no verdict at all.
+  Future<ThreatStatus> _orLocally(
+    SecurityThreat threat,
+    ({ThreatStatus? status})? answer,
+  ) async =>
+      answer?.status ?? await _checkLocally(threat, isFallback: answer == null);
+
+  /// A proof for the app's server that is bound to [request].
+  Future<IntegrityProof> proveRequest(
+    String request, {
+    required String challenge,
+  }) {
+    final server = _server;
+    if (server == null) {
+      throw StateError(
+        'proveRequest needs SecurityConfig.serverVerification for this platform',
+      );
+    }
+    return server.prove(request, challenge);
   }
 
   /// Tells the developer, once, about a check that cannot find anything because
@@ -88,18 +113,26 @@ class ThreatChecker {
     if (server == null || !threat.byServer) {
       return _checkLocally(threat);
     }
-    final answer = await server.check(threat, canReuse: canReuse);
-    if (answer != null) return answer.status ?? await _checkLocally(threat);
-    final local = await _checkLocally(threat);
-    return ThreatStatus(
-      local.state,
-      details: local.details,
-      source: ThreatSource.fallback,
-    );
+    return _orLocally(threat, await server.check(threat, canReuse: canReuse));
   }
 
-  Future<ThreatStatus> _checkLocally(SecurityThreat threat) =>
-      _askLocally(threat).timeout(
+  Future<ThreatStatus> _checkLocally(
+    SecurityThreat threat, {
+    bool isFallback = false,
+  }) async {
+    final local = await limited(_askLocally(threat));
+    return isFallback
+        ? ThreatStatus(
+            local.state,
+            details: local.details,
+            source: ThreatSource.fallback,
+          )
+        : local;
+  }
+
+  /// The answer of a check, or `unknown` if it does not come.
+  static Future<ThreatStatus> limited(Future<ThreatStatus> check) =>
+      check.timeout(
         _timeout,
         onTimeout: () =>
             const ThreatStatus(ThreatState.unknown, details: ['timeout']),
@@ -126,7 +159,8 @@ class ThreatChecker {
           isSame: threat == SecurityThreat.timeSpoofing
               ? (a, b) => a.state == b.state
               : null,
-          interval: () => _intervalOf(threat),
+          interval: () => threat.repeats ? _config.recheckInterval : null,
+          repeat: () => _repeat(threat),
         ),
       );
 
@@ -160,8 +194,8 @@ class ThreatChecker {
       '_Obfuscation'
           'Probe';
 
-  /// Adds the Dart answer to the [native] one. iOS has no native answer, so
-  /// there the Dart one decides.
+  /// Adds the Dart answer to the [native] one. iOS has no native check, so there
+  /// the Dart answer decides.
   static ThreatStatus withDartObfuscation(
     ThreatStatus native, {
     required bool isObfuscated,
@@ -175,7 +209,7 @@ class ThreatChecker {
         ],
       );
     }
-    return native.state == ThreatState.unknown
+    return native.details.contains('notSupported')
         ? const ThreatStatus(ThreatState.notDetected)
         : native;
   }

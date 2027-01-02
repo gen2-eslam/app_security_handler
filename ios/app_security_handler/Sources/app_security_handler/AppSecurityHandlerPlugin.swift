@@ -76,9 +76,13 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
     if call.method == "requestIntegrityProof" {
       let arguments = call.arguments as? [String: Any]
       let challenge = arguments?["challenge"] as? String ?? ""
+      let needsSavedKey = arguments?["needsSavedKey"] as? Bool == true
       Task { @MainActor in
         do {
-          result(try await appAttest.proof(for: challenge).asMap)
+          let proof = try await appAttest.proof(for: challenge, needsSavedKey: needsSavedKey)
+          result(proof.asMap)
+        } catch is AppAttest.NoSavedKey {
+          result(FlutterError(code: "appAttestNoKey", message: nil, details: nil))
         } catch {
           let error = error as NSError
           result(

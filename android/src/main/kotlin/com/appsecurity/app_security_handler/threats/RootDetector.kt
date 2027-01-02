@@ -1,7 +1,6 @@
 package com.appsecurity.app_security_handler.threats
 
 import com.appsecurity.app_security_handler.detectors.DetectionResult
-import com.appsecurity.app_security_handler.detectors.ThreatDetector
 
 /**
  * Looks for the traces that root tools leave behind.
@@ -14,41 +13,48 @@ internal class RootDetector(
     private val isInstalled: (String) -> Boolean,
     private val buildTags: String?,
     private val searchPath: String? = System.getenv("PATH"),
-) : ThreatDetector {
+) : ConfigurableThreatDetector {
     override val id = "root"
 
-    override fun check(): DetectionResult {
-        val mounts = probe.lines("/proc/self/mounts")
-        val mountInfo = probe.lines("/proc/self/mountinfo")
+    override fun check(config: Map<*, *>): DetectionResult {
+        // Systems that people build themselves can have these two without root.
+        val acceptsCustomSystem = config["acceptCustomAndroidSystem"] == true
+        val sources = Sources()
+        val mounts = sources.read { probe.lines("/proc/self/mounts") }
+        val mountInfo = sources.read { probe.lines("/proc/self/mountinfo") }
+        fun property(name: String) = sources.read { probe.property(name) }.orEmpty()
         val findings =
             buildList {
-                (PATHS + toolsIn(searchFolders())).distinct().filter(probe::exists).forEach {
-                    add("file:$it")
-                }
-                ROOT_APPS.filter(isInstalled).forEach { add("app:$it") }
+                (PATHS + toolsIn(searchFolders())).distinct()
+                    .filter { path -> sources.read { probe.exists(path) } == true }
+                    .forEach { add("file:$it") }
+                ROOT_APPS.filter { app -> sources.read { isInstalled(app) } == true }
+                    .forEach { add("app:$it") }
                 // A tool in the app can change the value that Java has.
-                if (listOf(buildTags.orEmpty(), probe.property("ro.build.tags"))
+                if (!acceptsCustomSystem &&
+                    listOf(buildTags.orEmpty(), property("ro.build.tags"))
                         .any { "test-keys" in it }
                 ) {
                     add("build:test-keys")
                 }
-                if (probe.property("ro.debuggable") == "1") add("property:ro.debuggable")
-                if (probe.property("ro.secure") == "0") add("property:ro.secure")
+                if (!acceptsCustomSystem && property("ro.debuggable") == "1") {
+                    add("property:ro.debuggable")
+                }
+                if (property("ro.secure") == "0") add("property:ro.secure")
                 // Android 14 hides the two above from apps, but not this one. With 0,
                 // any computer can use adb without the user's permission.
-                if (probe.property("ro.adb.secure") == "0") add("property:ro.adb.secure")
+                if (property("ro.adb.secure") == "0") add("property:ro.adb.secure")
                 if (mounts.orEmpty().any(::isRootMount)) add("mount")
                 if (mounts.orEmpty().any(::hidesCertificates)) add("mount:cacerts")
                 if (mountInfo.orEmpty().any(::isWritableSystem)) add("mount:writable")
                 if (mountInfo.orEmpty().any(::isModule)) add("mount:module")
                 // Only root can turn it off, and apps cannot read this while it is on.
-                if (probe.lines("/sys/fs/selinux/enforce")?.firstOrNull() == "0") {
-                    add("selinux:off")
-                }
+                val enforce = sources.read { probe.lines("/sys/fs/selinux/enforce") }
+                if (enforce?.firstOrNull() == "0") add("selinux:off")
             }
         // Every app can read its own mounts, so without them something is wrong.
         val isIncomplete = mounts.isNullOrEmpty() || mountInfo.isNullOrEmpty()
-        return if (findings.isEmpty() && isIncomplete) unknown("noMounts") else resultOf(findings)
+        return sources.answer(findings, if (isIncomplete) "noMounts" else probe.limitation)
     }
 
     /** Where Android looks for commands. A maker or a root tool can add folders. */
@@ -67,8 +73,9 @@ internal class RootDetector(
     /**
      * Android mounts its own folders read-only, and only root can change that.
      *
-     * Every app has its own list of mounts, which can still say read-only after root
-     * changed it elsewhere. The options of the file system are the same for all.
+     * Only the options of the file system count. They are the same for all apps, and nobody can
+     * write if they say read-only. The options of a mount can still say read-only in this app
+     * after root changed it elsewhere, or say writable when the file system is not.
      */
     private fun isWritableSystem(line: String): Boolean {
         val mount = line.substringBefore(" - ").split(' ')
@@ -76,8 +83,7 @@ internal class RootDetector(
         val system = line.substringAfter(" - ", "").split(' ')
         // The kernel's own first folder is a rootfs, which the system is mounted over.
         if (mount.size < 6 || system.size < 3 || system[0] == "rootfs") return false
-        return mount[4] in SYSTEM_FOLDERS &&
-            ("rw" in mount[5].split(',') || "rw" in system.last().split(','))
+        return mount[4] in SYSTEM_FOLDERS && "rw" in system.last().split(',')
     }
 
     /**
@@ -113,6 +119,7 @@ internal class RootDetector(
             listOf(
                 "com.topjohnwu.magisk", "io.github.vvb2060.magisk", "io.github.huskydg.magisk",
                 "me.weishu.kernelsu", "com.rifsxd.ksunext", "me.bmax.apatch",
+                "com.sukisu.ultra", "com.sukisu.nova", "com.resukisu.resukisu",
                 "eu.chainfire.supersu", "com.koushikdutta.superuser",
                 "com.noshufou.android.su", "com.thirdparty.superuser",
             )

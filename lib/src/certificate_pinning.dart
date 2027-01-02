@@ -48,7 +48,7 @@ Future<ConnectionTask<Socket>> _connect(
   _HostRule? rule,
 ) async {
   if (!uri.isScheme('https')) {
-    throw CertificatePinningException('Only https is allowed: ${uri.origin}');
+    throw CertificatePinningException('Only https is allowed: ${uri.scheme}');
   }
   if (rule == null) {
     throw CertificatePinningException('Host is not pinned: ${uri.host}');
@@ -71,11 +71,16 @@ Future<ConnectionTask<Socket>> _connect(
 
   final socket = task.socket.then((socket) {
     final certificate = socket.peerCertificate;
-    if (certificate == null || !pins.contains(publicKeyPin(certificate.der))) {
+    try {
+      if (certificate != null && pins.contains(publicKeyPin(certificate.der))) {
+        return socket;
+      }
+    } on FormatException {
       socket.destroy();
-      throw CertificatePinningException('Public key mismatch: ${uri.host}');
+      throw CertificatePinningException('Unreadable certificate: ${uri.host}');
     }
-    return socket;
+    socket.destroy();
+    throw CertificatePinningException('Public key mismatch: ${uri.host}');
   });
   return ConnectionTask.fromSocket(socket, task.cancel);
 }
@@ -131,16 +136,25 @@ SecurityContext _trustOnly(String pem, String host) {
 
 String _validHost(String host) {
   final normalized = host.toLowerCase();
+  // A star would never match, so every request would be blocked.
   if (Uri.tryParse('https://$normalized')?.host != normalized ||
-      normalized.isEmpty) {
-    throw ArgumentError.value(host, 'host', 'Use a host name without a scheme');
+      normalized.isEmpty ||
+      normalized.contains('*')) {
+    throw ArgumentError.value(
+      host,
+      'host',
+      'Use a full host name without a scheme or *',
+    );
   }
   return normalized;
 }
 
 String _validPin(String pin) {
   try {
-    if (base64.decode(pin).length == 32) return pin;
+    final hash = base64.decode(pin);
+    // Written again, because base64 has more than one form and only this one is
+    // compared.
+    if (hash.length == 32) return base64.encode(hash);
   } on FormatException {
     // Reported below.
   }
@@ -149,29 +163,53 @@ String _validPin(String pin) {
 
 /// The base64 SHA-256 hash of the public key (SubjectPublicKeyInfo) in a DER
 /// encoded X.509 certificate.
+///
+/// Throws a [FormatException] if [der] does not have the structure of one.
 String publicKeyPin(Uint8List der) {
-  // Where the content of the DER element at [offset] starts and ends.
-  (int, int) element(int offset) {
+  const integer = 0x02, bitString = 0x03, sequence = 0x30, version = 0xa0;
+
+  // Where the content of the DER element at [offset] starts and ends. It must have
+  // the [tag], and end before [limit].
+  (int, int) element(int offset, int limit, int tag) {
+    Never fail() =>
+        throw FormatException('Not an X.509 certificate', null, offset);
+    if (offset + 2 > limit || der[offset] != tag) fail();
     var length = der[offset + 1];
     var start = offset + 2;
     if (length >= 0x80) {
       final lengthBytes = length & 0x7f;
+      // DER has no open length, and no certificate needs more than 4 bytes for it.
+      if (lengthBytes == 0 || lengthBytes > 4 || start + lengthBytes > limit) {
+        fail();
+      }
       length = 0;
       for (var i = 0; i < lengthBytes; i++) {
         length = (length << 8) | der[start++];
       }
     }
+    if (length > limit - start) fail();
     return (start, start + length);
   }
 
-  // Certificate > TBSCertificate > first field.
-  var offset = element(element(0).$1).$1;
-  const versionTag = 0xa0;
-  if (der[offset] == versionTag) offset = element(offset).$2;
-  // Skip the serial number, signature, issuer, validity and subject.
-  for (var i = 0; i < 5; i++) {
-    offset = element(offset).$2;
+  final certificate = element(0, der.length, sequence);
+  if (certificate.$2 != der.length) {
+    throw const FormatException('Data after the certificate');
   }
-  final publicKey = Uint8List.sublistView(der, offset, element(offset).$2);
+  final (start, end) = element(certificate.$1, certificate.$2, sequence);
+  var offset = start;
+  if (offset < end && der[offset] == version) {
+    offset = element(offset, end, version).$2;
+  }
+  // The serial number, signature, issuer, validity and subject.
+  for (final tag in const [integer, sequence, sequence, sequence, sequence]) {
+    offset = element(offset, end, tag).$2;
+  }
+  final (keyStart, keyEnd) = element(offset, end, sequence);
+  // The algorithm and the key itself, and nothing else.
+  final algorithm = element(keyStart, keyEnd, sequence);
+  if (element(algorithm.$2, keyEnd, bitString).$2 != keyEnd) {
+    throw const FormatException('Not a public key');
+  }
+  final publicKey = Uint8List.sublistView(der, offset, keyEnd);
   return base64.encode(sha256.convert(publicKey).bytes);
 }

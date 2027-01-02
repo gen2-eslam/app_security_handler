@@ -18,6 +18,8 @@ internal class AppIntegrityDetector(
     private val packageName: String,
     private val readFileHashes: () -> Set<String?>,
     private val readCertificateHashes: () -> Set<String>,
+    /** See [DeviceProbe.isDirect]. */
+    private val isFileReadDirectly: Boolean = true,
 ) : ConfigurableThreatDetector {
     override val id = "appIntegrity"
 
@@ -27,8 +29,10 @@ internal class AppIntegrityDetector(
             (config["androidCertificateHashes"] as? List<*>).orEmpty().filterIsInstance<String>()
         if (expectedPackage == null && expectedHashes.isEmpty()) return unknown("notConfigured")
 
-        val hashes = if (expectedHashes.isEmpty()) emptySet() else readCertificateHashes()
-        val fileHashes = if (expectedHashes.isEmpty()) emptySet() else readFileHashes()
+        val sources = Sources()
+        val isCompared = expectedHashes.isNotEmpty()
+        val hashes = if (isCompared) sources.read(readCertificateHashes).orEmpty() else emptySet()
+        val fileHashes = if (isCompared) sources.read(readFileHashes).orEmpty() else emptySet()
         val findings =
             buildList {
                 if (expectedPackage != null && expectedPackage != packageName) {
@@ -37,13 +41,16 @@ internal class AppIntegrityDetector(
                 hashes.filter { it !in expectedHashes }.forEach { add("certificate:$it") }
                 fileHashes.filterNotNull().filter { it !in expectedHashes }.forEach { add("apk:$it") }
             }
-        return when {
-            findings.isNotEmpty() || expectedHashes.isEmpty() -> resultOf(findings)
-            hashes.isEmpty() -> unknown()
-            // Android's answer alone is not enough.
-            fileHashes.isEmpty() || null in fileHashes -> unknown("noApkCertificate")
-            else -> resultOf(emptyList())
-        }
+        val missing =
+            when {
+                !isCompared -> null
+                hashes.isEmpty() -> "noCertificate"
+                // Android's answer alone is not enough.
+                fileHashes.isEmpty() || null in fileHashes -> "noApkCertificate"
+                !isFileReadDirectly -> DeviceProbe.NO_NATIVE_CODE
+                else -> null
+            }
+        return sources.answer(findings, missing)
     }
 
     companion object {
@@ -84,7 +91,7 @@ internal class AppIntegrityDetector(
             packageName: String,
         ): Set<String> =
             maps.map { '/' + it.substringAfter('/', "") }.filter {
-                it.startsWith("/data/app/") && it.endsWith("/base.apk") && "/$packageName-" in it
+                isInAppFolder(it) && it.endsWith("/base.apk") && "/$packageName-" in it
             }.toSet() + sourcePath
 
         private fun hash(certificate: ByteArray): String =

@@ -6,14 +6,15 @@ import MachO
 /// Tools that hide a jailbreak change what the functions for apps answer. The
 /// loader's own list, which is for debuggers, still has everything.
 enum LibraryList {
-  static func hidden() -> [String] {
+  /// Nil if the loader's own list cannot be read.
+  static func hidden() -> [String]? {
     // A library can come or go between the two lists, so look twice.
-    let first = missing()
-    return first.isEmpty ? [] : missing().filter(first.contains)
+    guard let first = missing() else { return nil }
+    return first.isEmpty ? [] : missing()?.filter(first.contains)
   }
 
-  private static func missing() -> [String] {
-    let all = loaderList()
+  private static func missing() -> [String]? {
+    guard let all = loaderList() else { return nil }
     let listed = Set(
       (0..<_dyld_image_count()).compactMap { index in
         _dyld_get_image_header(index).map { UInt(bitPattern: $0) }
@@ -23,7 +24,16 @@ enum LibraryList {
       .filter { !["dyld", "dyld_sim"].contains($0) }
   }
 
-  private static func loaderList() -> [(address: UInt, name: String)] {
+  private static func loaderList() -> [(address: UInt, name: String)]? {
+    // The loader takes the list away for a moment while it changes it.
+    for _ in 0..<5 {
+      if let list = readLoaderList() { return list }
+      usleep(1000)
+    }
+    return nil
+  }
+
+  private static func readLoaderList() -> [(address: UInt, name: String)]? {
     var info = task_dyld_info()
     var count = mach_msg_type_number_t(
       MemoryLayout<task_dyld_info>.size / MemoryLayout<natural_t>.size)
@@ -36,7 +46,7 @@ enum LibraryList {
       let list = UnsafePointer<dyld_all_image_infos>(bitPattern: UInt(info.all_image_info_addr)),
       // Nil while the loader changes it.
       let images = list.pointee.infoArray
-    else { return [] }
+    else { return nil }
     return (0..<Int(list.pointee.infoArrayCount)).compactMap { index in
       guard let header = images[index].imageLoadAddress else { return nil }
       let path = images[index].imageFilePath.map { String(cString: $0) } ?? ""
@@ -46,11 +56,12 @@ enum LibraryList {
 }
 
 enum ThreadList {
-  static func names() -> [String] {
+  /// Nil if the threads cannot be read.
+  static func names() -> [String]? {
     var threads: thread_act_array_t?
     var count: mach_msg_type_number_t = 0
     guard task_threads(mach_task_self_, &threads, &count) == KERN_SUCCESS, let threads else {
-      return []
+      return nil
     }
     defer {
       vm_deallocate(

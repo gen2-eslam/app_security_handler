@@ -13,11 +13,11 @@ final class DebuggerDetector: ThreatDetector {
 
   private let readFlags: () -> Int32?
 
-  private let acceptsChangedCode: () -> Bool
+  private let acceptsChangedCode: () -> Bool?
 
   init(
     readFlags: @escaping () -> Int32? = DebuggerDetector.processFlags,
-    acceptsChangedCode: @escaping () -> Bool = DebuggerDetector.acceptsChangedCode
+    acceptsChangedCode: @escaping () -> Bool? = DebuggerDetector.acceptsChangedCode
   ) {
     self.readFlags = readFlags
     self.acceptsChangedCode = acceptsChangedCode
@@ -26,15 +26,22 @@ final class DebuggerDetector: ThreatDetector {
   func check() -> DetectionResult {
     let flags = readFlags()
     var findings = (flags ?? 0) & P_TRACED != 0 ? ["native"] : []
-    if acceptsChangedCode() { findings.append("changedCodeAllowed") }
-    if findings.isEmpty && flags == nil { return .unknown() }
+    let isAccepted = acceptsChangedCode()
+    if isAccepted == true { findings.append("changedCodeAllowed") }
+    if findings.isEmpty && (flags == nil || isAccepted == nil) { return .unknown("noStatus") }
     return DetectionResult(findings: findings)
   }
 
-  static func acceptsChangedCode() -> Bool {
-    let debugged: UInt32 = 0x1000_0000
-    var flags: UInt32 = 0
-    return ash_signing_flags(&flags) && flags & debugged != 0
+  /// Nil if iOS does not tell.
+  static func acceptsChangedCode() -> Bool? {
+    #if arch(x86_64)
+      // Only the Simulator on an Intel Mac, which has no such flag.
+      return false
+    #else
+      let debugged: UInt32 = 0x1000_0000
+      var flags: UInt32 = 0
+      return ash_signing_flags(&flags) ? flags & debugged != 0 : nil
+    #endif
   }
 
   /// Asks the kernel directly, because hooks of `sysctl` often hide a debugger.

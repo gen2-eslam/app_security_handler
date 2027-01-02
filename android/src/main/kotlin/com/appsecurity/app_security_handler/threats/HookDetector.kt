@@ -21,35 +21,53 @@ internal class HookDetector(
     private val ownFolder = "/${packageName.lowercase()}/"
 
     override fun check(): DetectionResult {
-        val maps = probe.lines("/proc/self/maps")
-        val modifiedCode = probe.modifiedCode()
+        val sources = Sources()
+        val maps = sources.read { probe.lines("/proc/self/maps") }
+        val code = sources.read(probe::checkCode)
+        val threadIds = sources.read(probe::threadIds)
+        val openFiles = sources.read(probe::openFiles)
         val findings =
             buildList {
-                val files = maps.orEmpty().map(::searchable)
+                // A file has many lines in the list, which has thousands.
+                val files =
+                    maps.orEmpty().mapTo(HashSet()) { it.substringAfter('/', "") }
+                        .map { searchable("/$it") }
                 LIBRARIES.filter { name -> files.any { name in it } }.forEach {
                     add("library:${it.removeSuffix(".")}")
                 }
-                if (probe.hasLibraryInMemory()) add("library:memory")
-                val threads = probe.threadNames()
+                if (sources.read(probe::hasLibraryInMemory) == true) add("library:memory")
+                val threads = sources.read(probe::threadNames).orEmpty()
                 THREADS.filter { name -> threads.any { it.startsWith(name) } }.forEach {
                     add("thread:$it")
                 }
-                val open = probe.openFiles().map(::searchable)
+                val open = openFiles.orEmpty().map(::searchable)
                 if (open.any { file -> PIPES.any { it in file } }) add("pipe")
-                modifiedCode.orEmpty().forEach { add("code:$it") }
-                addAll(probe.changedFunctions())
-                addAll(probe.differentAnswers())
-                CLASSES.filter(probe::hasClass).forEach { add("class:$it") }
-                if (probe.isLocalPortOpen(FRIDA_PORT)) add("port:$FRIDA_PORT")
+                code?.modified.orEmpty().forEach { add("code:$it") }
+                addAll(sources.read(probe::changedFunctions).orEmpty())
+                addAll(sources.read(probe::differentAnswers).orEmpty())
+                CLASSES.filter { sources.read { probe.hasClass(it) } == true }
+                    .forEach { add("class:$it") }
+                if (sources.read { probe.isLocalPortOpen(FRIDA_PORT) } == true) {
+                    add("port:$FRIDA_PORT")
+                }
             }
-        val isIncomplete = maps == null || modifiedCode == null
-        return if (findings.isEmpty() && isIncomplete) unknown() else resultOf(findings)
+        val missing =
+            when {
+                maps == null -> "noMemoryMap"
+                code == null -> "noCodeCheck"
+                code.unchecked.isNotEmpty() -> "uncheckedCode:${code.unchecked.first()}"
+                // A process always has a thread, and listing its files opens one.
+                threadIds.isNullOrEmpty() -> "noThreads"
+                openFiles.isNullOrEmpty() -> "noOpenFiles"
+                else -> null
+            }
+        return sources.answer(findings, missing)
     }
 
-    /** Folders under /data/app have random names, which can contain any short word. */
+    /** The folders of installed apps have random names, which can contain any short word. */
     private fun searchable(line: String): String {
         val path = '/' + line.substringAfter('/', "")
-        val name = if (path.startsWith("/data/app/")) path.substringAfterLast('/') else path
+        val name = if (isInAppFolder(path)) path.substringAfterLast('/') else path
         // An honest app can have this word in its name, and "frida" is a part of it.
         return name.lowercase().replace(ownFolder, "/").replace("friday", "")
     }

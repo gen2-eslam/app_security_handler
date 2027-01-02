@@ -21,10 +21,11 @@ struct ProcessProbe {
     (0..<_dyld_image_count()).compactMap { _dyld_get_image_name($0).map { String(cString: $0) } }
   }
 
-  /// Libraries that the loader has but leaves out of the list that apps get.
-  var hiddenLibraries: () -> [String] = LibraryList.hidden
+  /// Libraries that the loader has but leaves out of the list that apps get, or nil if that
+  /// cannot be checked.
+  var hiddenLibraries: () -> [String]? = LibraryList.hidden
 
-  var threadNames: () -> [String] = ThreadList.names
+  var threadNames: () -> [String]? = ThreadList.names
 
   /// Whether iOS mounted its own files so that they can be changed. It never does. Nil if the
   /// mounts cannot be read.

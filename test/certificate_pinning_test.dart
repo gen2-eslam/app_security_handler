@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:app_security_handler/app_security_handler.dart';
@@ -12,6 +13,9 @@ import 'package:flutter_test/flutter_test.dart';
 // the openssl command in the README.
 const _rsaPin = 'bG8uJXckd51NecQuupjpIbWHvWUPCBFSuB7x6qNi7LA=';
 const _ecPin = 'ORXQOc65ZHpuOmeZ26iaPUYGV5fC2m2wJdnG9gWFHcI=';
+
+// The first version of X.509, which has no field for its version.
+const _v1Pin = 'SLj4pkuI+3LK2BNWVWYnp96KwV1EPZ+HW/8rWHJ6vek=';
 
 String _fixture(String name) => 'test/fixtures/$name.pem';
 
@@ -74,9 +78,49 @@ void main() {
   final isBlocked = throwsA(isA<CertificatePinningException>());
 
   test('publicKeyPin matches openssl', () {
-    for (final (name, pin) in [('rsa_cert', _rsaPin), ('ec_cert', _ecPin)]) {
+    for (final (name, pin) in [
+      ('rsa_cert', _rsaPin),
+      ('ec_cert', _ecPin),
+      ('v1_cert', _v1Pin),
+    ]) {
       final pem = File(_fixture(name)).readAsStringSync();
       expect(publicKeyPin(_derFromPem(pem)), pin);
+    }
+  });
+
+  test('publicKeyPin refuses what is not a whole certificate', () {
+    final notRead = throwsFormatException;
+    for (final name in ['rsa_cert', 'ec_cert', 'v1_cert']) {
+      final der = _derFromPem(File(_fixture(name)).readAsStringSync());
+      for (var length = 0; length < der.length; length++) {
+        final part = Uint8List.sublistView(der, 0, length);
+        expect(() => publicKeyPin(part), notRead, reason: '$name $length');
+      }
+      expect(() => publicKeyPin(Uint8List.fromList([...der, 0])), notRead);
+    }
+    for (final bytes in [
+      List.filled(64, 0),
+      [0x30, 0x80, 0, 0], // No length.
+      [0x30, 0x88, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+      [0x30, 0x84, 0x7f, 0xff, 0xff, 0xff, 0],
+    ]) {
+      expect(() => publicKeyPin(Uint8List.fromList(bytes)), notRead);
+    }
+  });
+
+  test('publicKeyPin gives a pin or a FormatException, whatever it gets', () {
+    final der = _derFromPem(File(_fixture('ec_cert')).readAsStringSync());
+    final random = Random(1);
+    for (var i = 0; i < 20000; i++) {
+      final changed = Uint8List.fromList(der);
+      for (var j = 0; j <= i % 3; j++) {
+        changed[random.nextInt(der.length)] = random.nextInt(256);
+      }
+      try {
+        publicKeyPin(changed);
+      } on FormatException {
+        // Any other error fails the test.
+      }
     }
   });
 
@@ -137,6 +181,47 @@ void main() {
     expect(requests, 1);
   });
 
+  test('a pin replaces no other check of the certificate', () async {
+    // Both have the pinned key. One is expired, the other is for another host.
+    for (final name in ['expired_cert', 'other_host_cert']) {
+      final wrong = await HttpServer.bindSecure(
+        'localhost',
+        0,
+        SecurityContext()
+          ..useCertificateChain(_fixture(name))
+          ..usePrivateKey(_fixture('ec_key')),
+      );
+      addTearDown(() => wrong.close(force: true));
+      wrong.listen((_) => fail('$name was accepted'), onError: (_) {});
+      final pem = File(_fixture(name)).readAsStringSync();
+      expect(publicKeyPin(_derFromPem(pem)), _ecPin);
+      final client =
+          createClient(
+              {
+                'localhost': {_ecPin},
+              },
+              context: SecurityContext()
+                ..setTrustedCertificates(_fixture(name)),
+            )
+            // The client does not ask it when the package connects.
+            ..badCertificateCallback = (_, _, _) => true;
+      await expectLater(
+        get(client, url: 'https://localhost:${wrong.port}/'),
+        throwsA(isA<HandshakeException>()),
+        reason: name,
+      );
+    }
+  });
+
+  test('each host only accepts its own key', () async {
+    final client = createClient({
+      'localhost': {_ecPin},
+      'other.test': {_rsaPin},
+    });
+    await expectLater(get(client), isBlocked);
+    expect(requests, 0);
+  });
+
   test('is an ordinary client without pins', () async {
     expect(await get(createClient(null)), 200);
   });
@@ -180,6 +265,27 @@ void main() {
     test('accepts any key issued by a listed authority', () async {
       expect(await connect(authority: ca), 200);
       expect(await connect(authority: '$otherCa\n$ca'), 200);
+    });
+
+    test('a pin can have any form of base64', () async {
+      final pem = File(_fixture('issued_cert')).readAsStringSync();
+      final pin = publicKeyPin(_derFromPem(pem));
+      // This one differs in the form for URLs.
+      expect(pin, allOf(contains('+'), contains('/')));
+      for (final form in [
+        pin,
+        base64Url.encode(base64.decode(pin)),
+        pin.replaceAll('=', '%3D'),
+      ]) {
+        final pins = {
+          'localhost': {form},
+        };
+        expect(
+          await connect(authority: ca, pins: pins),
+          200,
+          reason: form,
+        );
+      }
     });
 
     test('blocks a certificate from another authority', () async {
@@ -277,6 +383,9 @@ void main() {
       },
       {
         'localhost/path': {_rsaPin},
+      },
+      {
+        '*.localhost': {_rsaPin},
       },
     ]) {
       expect(() => createClient(pins), throwsArgumentError, reason: '$pins');

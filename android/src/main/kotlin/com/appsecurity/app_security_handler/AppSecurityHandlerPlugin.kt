@@ -127,7 +127,9 @@ class AppSecurityHandlerPlugin :
                         result.success(proof)
                     }
                 },
-                onError = { result.error("playIntegrity", it.message, null) },
+                onError = {
+                    result.error("playIntegrity", it.message, PlayIntegrity.detailsOf(it))
+                },
             )
             return
         }

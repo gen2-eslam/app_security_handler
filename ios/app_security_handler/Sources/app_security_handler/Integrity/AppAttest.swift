@@ -44,7 +44,11 @@ final class AppAttest {
     self.file = file
   }
 
-  func proof(for challenge: String) async throws -> Proof {
+  /// The server has no key of this app yet.
+  struct NoSavedKey: Error {}
+
+  /// With `needsSavedKey`, only a key that the server has signs, and there is no new one.
+  func proof(for challenge: String, needsSavedKey: Bool = false) async throws -> Proof {
     guard service.isSupported else { throw DCError(.featureUnsupported) }
     let hash = Data(SHA256.hash(data: Data(challenge.utf8)))
 
@@ -54,9 +58,10 @@ final class AppAttest {
         return Proof(isNewKey: false, keyId: key.id, object: object)
       } catch DCError.invalidKey {
         // The key is gone, so register a new one.
-        savedKey = nil
+        if savedKey?.id == key.id { savedKey = nil }
       }
     }
+    if needsSavedKey { throw NoSavedKey() }
 
     if let key = savedKey {
       // Apple could not be reached, or the server did not answer.
@@ -73,12 +78,9 @@ final class AppAttest {
 
   /// Call it with the server's answer.
   func setKey(_ id: String, accepted: Bool) {
-    if accepted {
-      savedKey = SavedKey(id: id, isAccepted: true)
-    } else if savedKey?.id == id {
-      // A late answer must not remove a newer key.
-      savedKey = nil
-    }
+    // A late answer must not replace or remove a newer key.
+    if let savedKey, savedKey.id != id { return }
+    savedKey = accepted ? SavedKey(id: id, isAccepted: true) : nil
   }
 
   private func attest(_ id: String, _ hash: Data) async throws -> Proof {
