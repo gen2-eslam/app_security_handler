@@ -71,6 +71,12 @@ internal open class DeviceProbe {
     /** Functions that now lead to code that is in no library, or in one of a root tool. */
     open fun changedFunctions(): List<String> = emptyList()
 
+    /**
+     * Memory that is not as Android leaves it, such as `writableCode:libc.so`, or null if that
+     * cannot be checked.
+     */
+    open fun memoryChanges(): List<String>? = null
+
     /** Java methods that give another answer than the system itself. */
     open fun differentAnswers(): List<String> = emptyList()
 

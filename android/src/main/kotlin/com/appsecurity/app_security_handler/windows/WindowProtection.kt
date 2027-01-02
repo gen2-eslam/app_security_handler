@@ -68,7 +68,8 @@ internal class OverlayBlocker(
 /**
  * Hides the content from accessibility services.
  *
- * Android 14 still lets real accessibility tools, such as TalkBack, read it.
+ * Android 14 still lets services read it that call themselves accessibility tools, such as
+ * TalkBack. Nobody checks that name outside the stores.
  * Older versions cannot tell them apart, so all of them see one empty window.
  */
 internal class ScreenControlBlocker(

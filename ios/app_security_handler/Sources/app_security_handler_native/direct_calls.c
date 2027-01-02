@@ -1,8 +1,40 @@
 #include "direct_calls.h"
 
+#include <dlfcn.h>
+#include <mach-o/dyld.h>
+#include <mach/mach.h>
 #include <sys/syscall.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
+
+#if __has_feature(ptrauth_calls)
+#include <ptrauth.h>
+#define ADDRESS(function) ptrauth_strip((const void *)function, ptrauth_key_function_pointer)
+#else
+#define ADDRESS(function) (const void *)function
+#endif
+
+const void *ash_import(int index, const char **name) {
+  switch (index) {
+#define IMPORT(number, function) \
+  case number:                   \
+    *name = #function;           \
+    return ADDRESS(function);
+    IMPORT(0, access)
+    IMPORT(1, sysctl)
+    IMPORT(2, dladdr)
+    IMPORT(3, task_info)
+    IMPORT(4, task_threads)
+    IMPORT(5, vm_region_recurse_64)
+    IMPORT(6, vm_map_page_query)
+    IMPORT(7, _dyld_image_count)
+    IMPORT(8, _dyld_get_image_name)
+    IMPORT(9, _dyld_get_image_header)
+#undef IMPORT
+    default:
+      return NULL;
+  }
+}
 
 #if defined(__arm64__)
 

@@ -1,0 +1,4 @@
+# Without this file, the one of the package would leave out this folder.
+analyzer:
+  language:
+    strict-casts: true

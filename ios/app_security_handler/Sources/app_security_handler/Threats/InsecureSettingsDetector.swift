@@ -14,7 +14,14 @@ final class InsecureSettingsDetector: ConfigurableThreatDetector {
   func check(config: [String: Any]) -> DetectionResult {
     let accepted = config["acceptedSettings"] as? [String] ?? []
     var findings = transportFindings
-    if isOn(info["UIFileSharingEnabled"]) { findings.append("fileSharing") }
+    let isShared = isOn(info["UIFileSharingEnabled"])
+    if isShared { findings.append("fileSharing") }
+    // Then the user can also open the Documents folder in the Files app and in other apps.
+    if isOn(info["UISupportsDocumentBrowser"])
+      || isShared && isOn(info["LSSupportsOpeningDocumentsInPlace"])
+    {
+      findings.append("fileSharing:otherApps")
+    }
     return DetectionResult(findings: findings.filter { !accepted.contains($0) })
   }
 
@@ -38,6 +45,10 @@ final class InsecureSettingsDetector: ConfigurableThreatDetector {
       // Without the key, iOS needs TLS 1.2.
       let version = rules?["NSExceptionMinimumTLSVersion"] as? String
       if version == "TLSv1.0" || version == "TLSv1.1" { findings.append("tls:\(domain)") }
+      // Then someone who gets the key of the server later can read old traffic.
+      if rules?["NSExceptionRequiresForwardSecrecy"] as? Bool == false {
+        findings.append("forwardSecrecy:\(domain)")
+      }
     }
     return findings
   }

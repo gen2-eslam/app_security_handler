@@ -14,6 +14,7 @@ import com.appsecurity.app_security_handler.detectors.PasscodeDetector
 import com.appsecurity.app_security_handler.detectors.ThreatDetector
 import com.appsecurity.app_security_handler.detectors.VpnDetector
 import com.appsecurity.app_security_handler.integrity.PlayIntegrity
+import com.appsecurity.app_security_handler.ipc.RejectedRequestStreamHandler
 import com.appsecurity.app_security_handler.recording.ScreenRecordingDetector
 import com.appsecurity.app_security_handler.screenshots.ScreenshotDetector
 import com.appsecurity.app_security_handler.windows.ScreenProtections
@@ -40,6 +41,8 @@ class AppSecurityHandlerPlugin :
     private lateinit var playIntegrity: PlayIntegrity
     private lateinit var callChannel: EventChannel
     private lateinit var callDetector: OngoingCallDetector
+    private lateinit var rejectedRequestChannel: EventChannel
+    private val rejectedRequests = RejectedRequestStreamHandler()
 
     // Register new screen protections in ScreenProtections.
     private val protections = ScreenProtections()
@@ -93,6 +96,9 @@ class AppSecurityHandlerPlugin :
             )
         callChannel = EventChannel(binding.binaryMessenger, "$CHANNEL/ongoingCall")
         callChannel.setStreamHandler(OngoingCallStreamHandler(callDetector))
+
+        rejectedRequestChannel = EventChannel(binding.binaryMessenger, "$CHANNEL/rejected_requests")
+        rejectedRequestChannel.setStreamHandler(rejectedRequests)
     }
 
     override fun onMethodCall(
@@ -149,6 +155,8 @@ class AppSecurityHandlerPlugin :
         screenRecordingDetector.stop()
         callChannel.setStreamHandler(null)
         callDetector.stop()
+        rejectedRequestChannel.setStreamHandler(null)
+        rejectedRequests.stop()
         threatChannel.close()
     }
 

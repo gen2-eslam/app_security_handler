@@ -19,12 +19,21 @@ Print `status.details` and look it up in [checks](checks.md#read-a-result). The 
 - `bootloader` with `expiredCertificate`: the clock of the device can be wrong.
 - The check gave no answer for 30 seconds: `timeout`.
 - `bootloader` has no `INTERNET` permission or no network: `noRevocationList`.
-- `hooks` or `debugger` with `noMemoryMap`, `noCodeCheck`, `uncheckedCode:…`, `noLibraryList`, `noThreads`,
+- `hooks`, `memoryTampering` or `debugger` with `noMemoryMap`, `noCodeCheck`, `uncheckedCode:…`, `noLibraryList`, `noThreads`,
   `noOpenFiles` or `noStatus`: the system did not let the app look at itself. An honest device should not do that, so
   please report it with the model and the version.
 - `root`, `debugger`, `emulator` or `appIntegrity` with `noNativeCode`: Android could not load the library
   `libapp_security_handler.so`. Look for it in `lib/` of your APK, for each ABI that you ship.
 - `screenshot`, `screenRecording` and `ongoingCall` only work with streams: `onlyEvents`.
+
+## A callback is never called
+
+- Look at `SecurityInitialization.problems`. With `threats` in the config, only these checks run.
+- iOS uses `onJailbreakDetected` and `onSimulatorDetected`, and Android `onRootDetected` and
+  `onEmulatorDetected`.
+- The platform does not have the check: `onUnsupported` is called.
+- The threat was there before. It is reported again after it was resolved, or after `initialize`.
+- `onMalwareDetected` needs `malwareRules`, and is only called if an app was found.
 
 ## My own app is reported
 
@@ -38,7 +47,7 @@ Print `status.details` and look it up in [checks](checks.md#read-a-result). The 
 | `bootloader` with `selfSignedSystem` | Another system, such as GrapheneOS. See `trustedAndroidBootKeys` in [checks](checks.md#bootloader) |
 | `debugger` with `native` in a release build on Android | A security SDK in your app that attaches to itself |
 | `insecureSettings` with `backup` | Android backs up apps by default. Set `android:allowBackup="false"` |
-| `hooks` with `code:`, `table:` or `method:` | An SDK in your app that changes system code. Compare with the [example app](../example/README.md) |
+| `hooks` or `memoryTampering` with `code:`, `table:` or `method:` | An SDK in your app that changes system code. Compare with the [example app](../example/README.md) |
 
 ## `SecurityGate` does not lock
 
@@ -52,6 +61,8 @@ Print `status.details` and look it up in [checks](checks.md#read-a-result). The 
 - A threat in `required` has no clear answer. With `serverVerification`, that is also so if your
   server could not be reached: see `onFailure`. Look at `progress.unavailable`, and show a button for
   `progress.retry`.
+- The server answers, but leaves out the field for a required threat. See `decides` in
+  [server verification](server_verification.md).
 - The time is over but `builder` still shows the loading page. When `retry` is not null, the checks
   have ended.
 

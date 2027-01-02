@@ -1,0 +1,14 @@
+.dart_tool/
+.flutter-plugins-dependencies
+build/
+protected_app/.metadata
+protected_app/pubspec.lock
+protected_app/android/.gradle/
+protected_app/android/.kotlin/
+protected_app/android/gradlew
+protected_app/android/gradlew.bat
+protected_app/android/gradle/wrapper/gradle-wrapper.jar
+protected_app/android/local.properties
+GeneratedPluginRegistrant.java
+reports/*
+!reports/sample.json

@@ -12,8 +12,13 @@ which are much harder to fake than a check inside the app.
 | `isBootGenuine` | `bootloader` alone, from the [key attestation](#key-attestation) | Optional | Leave it out |
 
 - `true` is `notDetected`, `false` is `detected`, and the local check does not run.
-- A missing answer leaves that threat to the local check. So on iOS the package
-  still looks for a jailbreak itself.
+- A missing field leaves that threat to the local check. If your server should have judged it, the
+  result has `ThreatSource.fallback` and `FallbackReason.notJudged`, and is not a clear answer for a
+  [`SecurityGate`](getting_started.md#wait-for-the-first-checks) or `RiskPolicy.required`. By default
+  that is so for all five threats on Android, and for `appIntegrity` on iOS.
+- If your server never judges one of them, leave it out of `decides`. Its local result is then a
+  normal one: `decides: {SecurityThreat.appIntegrity, SecurityThreat.root}`. On iOS the package
+  always looks for a jailbreak itself.
 - On Android 12 and older, `bootloader` is also checked locally when the device is
   genuine, because Google does not need proof from the hardware there.
 - If `isBootGenuine` and `isDeviceGenuine` are both `false`, the local checks decide `root` and
@@ -21,8 +26,10 @@ which are much harder to fake than a check inside the app.
 - If there is no verdict at all, for example without a network, the local checks run
   and `status.source` is `ThreatSource.fallback`. An answer with none of the four fields is the
   same, but does not call `onFailure`, because your server did answer.
-- A `false` stays until your server gives another verdict, also without a network. It is only kept
-  in memory, so it ends when the app is closed or `configure` is called.
+- A `false` stays until your server says something else **about the same field**, also without a
+  network. An answer that leaves the field out does not take it back. It is only kept in memory, so
+  it ends when the app is closed, or when `configure` gets another `ServerVerification` object.
+- `status.fallbackReason` says why the device answered: `unreachable`, `noVerdict` or `notJudged`.
 
 **Someone can block the network to cause the fallback, and a changed app can ignore
 any verdict.** So do not only show the result in the app: let the server refuse
@@ -153,15 +160,12 @@ const isWatched = ['UNKNOWN_CAPTURING', 'UNKNOWN_CONTROLLING'].some((risk) => ap
 - Google leaves out accessibility services that it has verified, so blind users can go on.
 - If `apps` is missing, Google did not check. That does not mean that all is well.
 
-This is not a part of the `ServerVerdict`: use it on your server, for example to refuse a payment
-until the user closes the other app. Ask for a new proof right before a payment, as in
-[One action](#one-action), because an app can start after the last one. If `apps` is missing,
-`isWatched` is false although nobody looked: treat a missing list as unknown.
+Ask for a new proof right before a payment, as in [One action](#one-action), because an app can start
+after the last one. If `apps` is missing, `isWatched` is false although nobody looked: treat a missing list
+as unknown.
 
-The same payload can have `playProtectVerdict`, if you turn it on: `NO_ISSUES`, `NO_DATA`,
-`POSSIBLE_RISK`, `MEDIUM_RISK`, `HIGH_RISK` or `UNEVALUATED`. Honest users have Play Protect off
-too, so warn them, and do not refuse for `NO_DATA`, `POSSIBLE_RISK` or `UNEVALUATED`. See
-[Google's description](https://developer.android.com/google/play/integrity/verdicts).
+Your server can also send these signals to the app in `accessRisk` and `playProtect` of the `ServerVerdict`.
+[App access risk](app_access_risk.md) has the values and how to react.
 
 If you also publish outside Google Play, leave out `isFromStore`, and `isAppGenuine`
 too if another store signs the app with its own key. The local checks then use

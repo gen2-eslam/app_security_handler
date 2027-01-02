@@ -1,7 +1,9 @@
 import DeviceCheck
 import Flutter
 import LocalAuthentication
+import MachO
 import UIKit
+import WebKit
 import XCTest
 
 @testable import app_security_handler
@@ -560,8 +562,35 @@ final class OptionalFeatureTests: XCTestCase {
       check(["NSExceptionDomains": old]), ["tls:a.com", "http:b.com", "tls:b.com"])
     XCTAssertEqual(
       check(["NSExceptionDomains": old], accepted: ["tls:a.com", "http:b.com", "tls:b.com"]), [])
+    let weak: [String: Any] = [
+      "a.com": ["NSExceptionRequiresForwardSecrecy": false, "NSIncludesSubdomains": true],
+      "b.com": ["NSExceptionRequiresForwardSecrecy": true],
+    ]
+    XCTAssertEqual(check(["NSExceptionDomains": weak]), ["forwardSecrecy:a.com"])
+    XCTAssertEqual(
+      check(["NSExceptionDomains": weak], accepted: ["forwardSecrecy:a.com"]), [])
     // The example app has safe settings.
     XCTAssertEqual(InsecureSettingsDetector().check().state, .inactive)
+  }
+
+  func testInsecureSettingsForDocuments() {
+    func check(_ keys: String..., accepted: [String] = []) -> [String] {
+      InsecureSettingsDetector(info: Dictionary(uniqueKeysWithValues: keys.map { ($0, true) }))
+        .check(config: ["acceptedSettings": accepted]).details
+    }
+    let inPlace = "LSSupportsOpeningDocumentsInPlace"
+    // Alone it is about the files of other apps.
+    XCTAssertEqual(check(inPlace), [])
+    XCTAssertEqual(
+      check("UIFileSharingEnabled", inPlace), ["fileSharing", "fileSharing:otherApps"])
+    XCTAssertEqual(
+      check("UIFileSharingEnabled", inPlace, accepted: ["fileSharing"]),
+      ["fileSharing:otherApps"])
+    XCTAssertEqual(check("UISupportsDocumentBrowser"), ["fileSharing:otherApps"])
+    XCTAssertEqual(
+      InsecureSettingsDetector(
+        info: ["UIFileSharingEnabled": false, inPlace: true, "UISupportsDocumentBrowser": false]
+      ).check().state, .inactive)
   }
 
   func testTrafficInterception() {
@@ -995,6 +1024,146 @@ final class FunctionScannerTests: XCTestCase {
   }
 }
 
+final class MemoryDetectorTests: XCTestCase {
+  private let pageSize = Int(vm_page_size)
+
+  private func cleanProbe() -> ProcessProbe {
+    var probe = ProcessProbe()
+    probe.modifiedCode = { [] }
+    probe.changedFunctions = { [] }
+    probe.hiddenLibraries = { [] }
+    probe.memoryChanges = { [] }
+    return probe
+  }
+
+  func testFindsNothingInThisProcess() {
+    XCTAssertEqual(MemoryScanner.changes(), [])
+    XCTAssertEqual(MemoryDetector().check(), DetectionResult(state: .inactive))
+  }
+
+  func testReportsEveryKindOfChange() {
+    var probe = cleanProbe()
+    probe.modifiedCode = { ["Runner", "generated"] }
+    probe.changedFunctions = { ["table:Runner"] }
+    probe.hiddenLibraries = { ["evil.dylib"] }
+    probe.memoryChanges = { ["import:access"] }
+    XCTAssertEqual(
+      MemoryDetector(probe: probe).check(),
+      DetectionResult(
+        state: .active,
+        details: [
+          "code:Runner", "code:generated", "table:Runner", "hidden:evil.dylib", "import:access",
+        ]))
+  }
+
+  func testAWeakSignAloneIsNoDetectionAndIsNotHidden() {
+    var probe = cleanProbe()
+    probe.modifiedCode = { ["generated"] }
+    probe.memoryChanges = { ["writableTable:Runner"] }
+    XCTAssertEqual(
+      MemoryDetector(probe: probe).check(),
+      DetectionResult(state: .inactive, details: ["code:generated", "writableTable:Runner"]))
+  }
+
+  func testAPartThatDidNotRunIsNoGoodAnswer() {
+    var probe = cleanProbe()
+    probe.memoryChanges = { nil }
+    XCTAssertEqual(MemoryDetector(probe: probe).check(), .unknown("noMemoryMap"))
+    probe.hiddenLibraries = { nil }
+    XCTAssertEqual(MemoryDetector(probe: probe).check(), .unknown("noLibraryList"))
+    probe.modifiedCode = { nil }
+    XCTAssertEqual(MemoryDetector(probe: probe).check(), .unknown("noCodeCheck"))
+    probe.changedFunctions = { ["table:Runner"] }
+    XCTAssertEqual(
+      MemoryDetector(probe: probe).check(),
+      DetectionResult(state: .active, details: ["table:Runner", "unchecked:noCodeCheck"]))
+  }
+
+  func testFindsARealTableThatCanBeWrittenTo() throws {
+    // The same that tools for hooks do first. The address comes from the library itself.
+    let segment = try XCTUnwrap(readOnlySegment())
+    XCTAssertFalse(MemoryScanner.isAnyWritable(from: segment.start, size: segment.size))
+    XCTAssertEqual(
+      vm_protect(
+        mach_task_self_, segment.start, segment.size, 0,
+        VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY), KERN_SUCCESS)
+    let found = MemoryScanner.changes()
+    let state = MemoryDetector().check().state
+    vm_protect(mach_task_self_, segment.start, segment.size, 0, VM_PROT_READ)
+    XCTAssertEqual(found, ["writableTable:\(segment.name)"])
+    XCTAssertEqual(state, .inactive)
+    XCTAssertEqual(MemoryScanner.changes(), [])
+  }
+
+  private func readOnlySegment() -> (name: String, start: vm_address_t, size: vm_size_t)? {
+    for index in 0..<_dyld_image_count() {
+      guard let path = _dyld_get_image_name(index).map({ String(cString: $0) }),
+        path.hasPrefix(Bundle.main.bundlePath + "/"), let header = _dyld_get_image_header(index)
+      else { continue }
+      var command = UnsafeRawPointer(header) + MemoryLayout<mach_header_64>.size
+      for _ in 0..<header.pointee.ncmds {
+        let info = command.loadUnaligned(as: load_command.self)
+        if info.cmd == UInt32(LC_SEGMENT_64) {
+          let segment = command.loadUnaligned(as: segment_command_64.self)
+          if segment.flags & UInt32(SG_READ_ONLY) != 0 {
+            let start = Int(segment.vmaddr) + _dyld_get_image_vmaddr_slide(index)
+            return (
+              path.split(separator: "/").last.map(String.init) ?? "", vm_address_t(start),
+              vm_size_t(segment.vmsize)
+            )
+          }
+        }
+        command += Int(info.cmdsize)
+      }
+    }
+    return nil
+  }
+
+  func testFindsAnImportThatLeadsOutOfTheSystem() throws {
+    XCTAssertEqual(MemoryScanner.imports.count, 10)
+    XCTAssertEqual(MemoryScanner.changedImports(MemoryScanner.imports), [])
+    let memory = try XCTUnwrap(
+      mmap(nil, pageSize, PROT_READ, MAP_ANON | MAP_PRIVATE, -1, 0))
+    defer { munmap(memory, pageSize) }
+    let app = try XCTUnwrap(
+      (0..<_dyld_image_count()).first { index in
+        _dyld_get_image_name(index).map { String(cString: $0) }?
+          .hasPrefix(Bundle.main.bundlePath + "/") == true
+      }.flatMap(_dyld_get_image_header))
+    XCTAssertEqual(
+      MemoryScanner.changedImports([
+        ("nowhere", UnsafeRawPointer(memory)), ("inTheApp", UnsafeRawPointer(app)),
+      ]), ["nowhere", "inTheApp"])
+    XCTAssertFalse(MemoryScanner.isSystemLibrary("/var/jb/usr/lib/libhook.dylib"))
+    XCTAssertTrue(MemoryScanner.isSystemLibrary("/usr/lib/system/libdyld.dylib"))
+  }
+
+  func testChecksThatRunTogetherShareAScan() {
+    var scans = 0
+    var time: UInt64 = 0
+    let recent = Recent(maxAge: 10, now: { time }) { () -> Int in
+      scans += 1
+      return scans
+    }
+    XCTAssertEqual(recent.get(), 1)
+    time = 9
+    XCTAssertEqual(recent.get(), 1)
+    time = 10
+    XCTAssertEqual(recent.get(), 2)
+
+    var probe = cleanProbe()
+    var codeScans = 0
+    probe.modifiedCode = {
+      codeScans += 1
+      return []
+    }
+    let shared = probe.sharingScans()
+    _ = HookDetector(probe: shared).check()
+    _ = MemoryDetector(probe: shared).check()
+    XCTAssertEqual(codeScans, 1)
+  }
+}
+
 final class CodeSignatureTests: XCTestCase {
   private func bytes(_ numbers: [UInt32]) -> [UInt8] {
     numbers.flatMap { number in withUnsafeBytes(of: number.bigEndian, Array.init) }
@@ -1120,6 +1289,337 @@ final class ScreenProtectionsTests: XCTestCase {
     protections.turnOffAll()
     for id in ["screenshots", "overlays", "nativeWindows"] {
       XCTAssertFalse(protections.setEnabled(id, true), id)
+    }
+  }
+}
+
+/// Stands in for Flutter's side of the channels.
+private final class FakeMessenger: NSObject, FlutterBinaryMessenger {
+  var handlers: [String: FlutterBinaryMessageHandler] = [:]
+  var sent: [(channel: String, event: [String: AnyHashable]?)] = []
+
+  func send(onChannel channel: String, message: Data?) {
+    XCTAssertTrue(Thread.isMainThread)
+    let event = message.flatMap {
+      FlutterStandardMethodCodec.sharedInstance().decodeEnvelope($0) as? [String: AnyHashable]
+    }
+    sent.append((channel, event))
+  }
+
+  func send(onChannel channel: String, message: Data?, binaryReply: FlutterBinaryReply?) {
+    send(onChannel: channel, message: message)
+  }
+
+  func setMessageHandlerOnChannel(
+    _ channel: String, binaryMessageHandler handler: FlutterBinaryMessageHandler?
+  ) -> FlutterBinaryMessengerConnection {
+    handlers[channel] = handler
+    return 1
+  }
+
+  func cleanUpConnection(_ connection: FlutterBinaryMessengerConnection) {}
+
+  /// What Dart does when someone listens to the stream, or stops.
+  func call(_ method: String, on channel: String) {
+    let call = FlutterMethodCall(methodName: method, arguments: nil)
+    handlers[channel]?(FlutterStandardMethodCodec.sharedInstance().encode(call)) { _ in }
+  }
+}
+
+private final class FakeRegistrar: NSObject, FlutterPluginRegistrar {
+  let fake = FakeMessenger()
+  var viewController: UIViewController?
+
+  func messenger() -> FlutterBinaryMessenger { fake }
+  func textures() -> FlutterTextureRegistry { fatalError("not used") }
+  func register(_ factory: FlutterPlatformViewFactory, withId id: String) {}
+  func register(
+    _ factory: FlutterPlatformViewFactory, withId id: String,
+    gestureRecognizersBlockingPolicy: FlutterPlatformViewGestureRecognizersBlockingPolicy
+  ) {}
+  func publish(_ value: NSObject) { published = value as? AppSecurityHandlerPlugin }
+  func addMethodCallDelegate(_ delegate: FlutterPlugin, channel: FlutterMethodChannel) {}
+  func addApplicationDelegate(_ delegate: FlutterPlugin) {}
+  func addSceneDelegate(_ delegate: FlutterSceneLifeCycleDelegate) {}
+  func lookupKey(forAsset asset: String) -> String { asset }
+  func lookupKey(forAsset asset: String, fromPackage package: String) -> String { asset }
+  func valuePublished(byPlugin pluginKey: String) -> NSObject? { nil }
+
+  var published: AppSecurityHandlerPlugin?
+}
+
+final class RejectedRequestsTests: XCTestCase {
+  private let channel = "app_security_handler/rejected_requests"
+
+  private func event(_ kind: String, _ reasons: String...) -> [String: AnyHashable] {
+    ["kind": kind, "reasons": reasons]
+  }
+
+  private func connect(_ hub: RejectedRequestHub) -> (FakeMessenger, RejectedRequestStream) {
+    let messenger = FakeMessenger()
+    let stream = RejectedRequestStream(hub: hub)
+    FlutterEventChannel(name: channel, binaryMessenger: messenger).setStreamHandler(stream)
+    return (messenger, stream)
+  }
+
+  func testThePluginSendsThemUntilItsEngineGoesAway() throws {
+    let registrar = FakeRegistrar()
+    AppSecurityHandlerPlugin.register(with: registrar)
+    registrar.fake.call("listen", on: channel)
+    registrar.fake.sent = []
+    RejectedRequests.report(.deepLink, reasons: [.host])
+    XCTAssertEqual(registrar.fake.sent.map(\.channel), [channel])
+    XCTAssertEqual(registrar.fake.sent.first?.event, event("deepLink", "host"))
+
+    try XCTUnwrap(registrar.published).detachFromEngine(for: registrar)
+    RejectedRequests.report(.deepLink, reasons: [.path])
+    XCTAssertEqual(registrar.fake.sent.count, 1)
+  }
+
+  func testKeepsReportsUntilDartListens() {
+    let hub = RejectedRequestHub()
+    let (messenger, _) = connect(hub)
+    hub.add(event("deepLink", "host"))
+    XCTAssertTrue(messenger.sent.isEmpty)
+
+    messenger.call("listen", on: channel)
+    hub.add(event("webMessage", "origin"))
+    XCTAssertEqual(
+      messenger.sent.map(\.event), [event("deepLink", "host"), event("webMessage", "origin")])
+
+    messenger.call("cancel", on: channel)
+    hub.add(event("deepLink", "path"))
+    XCTAssertEqual(messenger.sent.count, 2)
+    messenger.call("listen", on: channel)
+    XCTAssertEqual(messenger.sent.last?.event, event("deepLink", "path"))
+    XCTAssertEqual(messenger.sent.count, 3)
+  }
+
+  func testKeepsOnlyTheLastReports() {
+    let hub = RejectedRequestHub()
+    for index in 0..<100 { hub.add(event("deepLink", "\(index)")) }
+    let (messenger, _) = connect(hub)
+    messenger.call("listen", on: channel)
+    XCTAssertEqual(
+      messenger.sent.map(\.event),
+      (0..<RejectedRequestHub.limit).map { event("deepLink", "\($0)") })
+  }
+
+  func testSendsToEveryEngineThatListens() {
+    let hub = RejectedRequestHub()
+    let (first, _) = connect(hub)
+    let (second, secondStream) = connect(hub)
+    let (silent, _) = connect(hub)
+    first.call("listen", on: channel)
+    second.call("listen", on: channel)
+    hub.add(event("deepLink", "host"))
+    // The engine goes away without a cancel.
+    secondStream.stop()
+    hub.add(event("deepLink", "path"))
+    XCTAssertEqual(
+      first.sent.map(\.event), [event("deepLink", "host"), event("deepLink", "path")])
+    XCTAssertEqual(second.sent.map(\.event), [event("deepLink", "host")])
+    XCTAssertTrue(silent.sent.isEmpty)
+  }
+
+  func testThePublicFunctionWorksFromAnyThread() {
+    let (messenger, stream) = connect(.shared)
+    messenger.call("listen", on: channel)
+    defer { stream.stop() }
+    messenger.sent = []
+    RejectedRequests.report(.webMessage, reasons: [.origin, .message])
+    RejectedRequests.report(.deepLink, reasons: [])
+    XCTAssertEqual(
+      messenger.sent.map(\.event),
+      [event("webMessage", "message", "origin"), event("deepLink", "other")])
+
+    DispatchQueue.global().async {
+      RejectedRequests.report(.webNavigation, reasons: [.scheme])
+    }
+    let arrived = expectation(
+      for: NSPredicate { _, _ in messenger.sent.count == 3 }, evaluatedWith: nil)
+    wait(for: [arrived], timeout: 10)
+    XCTAssertEqual(messenger.sent.last?.event, event("webNavigation", "scheme"))
+  }
+
+  /// Dart turns a name that it does not know into something general.
+  func testTheNamesAreThoseOfDart() throws {
+    let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .appendingPathComponent("../../../lib/src/request_decision.dart")
+    guard let source = try? String(contentsOf: file, encoding: .utf8) else {
+      throw XCTSkip("Only the Simulator can read the source")
+    }
+    func names(_ name: String) throws -> Set<String> {
+      let start = try XCTUnwrap(source.range(of: "enum \(name) {")).upperBound
+      let end = try XCTUnwrap(source.range(of: "\n}", range: start..<source.endIndex)).lowerBound
+      let lines = source[start..<end].split(separator: "\n").map {
+        $0.trimmingCharacters(in: .whitespaces)
+      }
+      return Set(
+        lines.filter { !$0.hasPrefix("//") }
+          .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ",;")) })
+    }
+    XCTAssertEqual(Set(RequestKind.allCases.map(\.rawValue)).subtracting(try names("RequestKind")), [])
+    XCTAssertEqual(
+      Set(RejectionReason.allCases.map(\.rawValue)).subtracting(try names("RejectionReason")), [])
+  }
+}
+
+/// Answers for a scheme of the app, so that nothing needs a network.
+private final class LocalPages: NSObject, WKURLSchemeHandler {
+  func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+    guard let url = task.request.url else { return }
+    let page = Data("<script>webkit.messageHandlers.app.postMessage('page')</script>".utf8)
+    task.didReceive(
+      URLResponse(
+        url: url, mimeType: "text/html", expectedContentLength: page.count,
+        textEncodingName: "utf-8"))
+    task.didReceive(page)
+    task.didFinish()
+  }
+
+  func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+}
+
+@MainActor
+final class WebMessageSendersTests: XCTestCase {
+  private final class Receiver: NSObject, WKScriptMessageHandler {
+    let senders: WebMessageSenders
+    var answers: [String: Set<RejectionReason>] = [:]
+    var origins: [String: String] = [:]
+    var onMessage: () -> Void = {}
+
+    init(_ senders: WebMessageSenders) { self.senders = senders }
+
+    func userContentController(
+      _ controller: WKUserContentController, didReceive message: WKScriptMessage
+    ) {
+      let name = message.body as? String ?? ""
+      let origin = message.frameInfo.securityOrigin
+      answers[name] = senders.rejectionReasons(for: message)
+      origins[name] = "\(origin.protocol)|\(origin.host)|\(origin.port)"
+      onMessage()
+    }
+  }
+
+  /// Loads a page in a real web view and waits for its messages.
+  private func receive(
+    _ senders: WebMessageSenders, count: Int = 1, load: (WKWebView) -> Void
+  ) -> Receiver {
+    let receiver = Receiver(senders)
+    let configuration = WKWebViewConfiguration()
+    configuration.websiteDataStore = .nonPersistent()
+    configuration.setURLSchemeHandler(LocalPages(), forURLScheme: "app-local")
+    configuration.userContentController.add(receiver, name: "app")
+    let arrived = expectation(description: "messages")
+    arrived.expectedFulfillmentCount = count
+    receiver.onMessage = { arrived.fulfill() }
+    let view = WKWebView(frame: .zero, configuration: configuration)
+    load(view)
+    wait(for: [arrived], timeout: 60)
+    configuration.userContentController.removeAllScriptMessageHandlers()
+    return receiver
+  }
+
+  private func script(_ name: String) -> String {
+    "<script>webkit.messageHandlers.app.postMessage('\(name)')</script>"
+  }
+
+  func testComparesSchemeHostAndPort() {
+    let senders = WebMessageSenders([
+      WebOrigin(host: "Shop.example.com"), WebOrigin(host: "shop.example.com", port: 8443),
+      WebOrigin(scheme: "app-local", host: "pages"),
+    ])
+    func check(_ scheme: String, _ host: String, _ port: Int = 0, main: Bool = true)
+      -> Set<RejectionReason>
+    {
+      senders.rejectionReasons(scheme: scheme, host: host, port: port, isMainFrame: main)
+    }
+    XCTAssertEqual(check("https", "shop.example.com"), [])
+    XCTAssertEqual(check("https", "shop.example.com", 443), [])
+    XCTAssertEqual(check("https", "shop.example.com", 8443), [])
+    XCTAssertEqual(check("app-local", "pages"), [])
+    for (scheme, host, port) in [
+      ("http", "shop.example.com", 0), ("http", "shop.example.com", 443),
+      ("https", "shop.example.com", 8444), ("https", "example.com", 0),
+      ("https", "a.shop.example.com", 0), ("https", "shop.example.com.evil.test", 0),
+      ("https", "evilshop.example.com", 0), ("https", "shop.example.com.", 0),
+      ("app-local", "other", 0), ("app-local", "pages", 1),
+      ("", "", 0), ("https", "", 0), ("", "shop.example.com", 0), ("file", "", 0),
+    ] {
+      XCTAssertEqual(check(scheme, host, port), [.origin], "\(scheme) \(host) \(port)")
+    }
+    XCTAssertEqual(check("https", "shop.example.com", main: false), [.origin])
+  }
+
+  func testAnEmptyOriginIsNeverAllowed() {
+    let senders = WebMessageSenders(
+      [WebOrigin(scheme: "", host: ""), WebOrigin(scheme: "file", host: "")], allowsFrames: true)
+    for scheme in ["", "file"] {
+      XCTAssertEqual(
+        senders.rejectionReasons(scheme: scheme, host: "", port: 0, isMainFrame: true), [.origin])
+    }
+  }
+
+  func testRealPages() {
+    let senders = WebMessageSenders([
+      WebOrigin(host: "shop.example.com"), WebOrigin(host: "shop.example.com", port: 8443),
+      WebOrigin(scheme: "app-local", host: "pages"),
+    ])
+    func load(_ address: String?) -> (Set<RejectionReason>?, String?) {
+      let receiver = receive(senders) {
+        $0.loadHTMLString(script("page"), baseURL: address.flatMap(URL.init(string:)))
+      }
+      return (receiver.answers["page"], receiver.origins["page"])
+    }
+    var result = load("https://shop.example.com/a?b=c")
+    XCTAssertEqual(result.0, [])
+    XCTAssertEqual(result.1, "https|shop.example.com|0")
+    result = load("https://SHOP.example.com:443/")
+    XCTAssertEqual(result.0, [])
+    XCTAssertEqual(result.1, "https|shop.example.com|0")
+    result = load("https://shop.example.com:8443/")
+    XCTAssertEqual(result.0, [])
+    XCTAssertEqual(result.1, "https|shop.example.com|8443")
+    for address in [
+      "http://shop.example.com/", "https://shop.example.com:8444/",
+      "https://shop.example.com@evil.test/", "https://evil.test/shop.example.com",
+      "file:///shop.example.com/", nil,
+    ] {
+      XCTAssertEqual(load(address).0, [.origin], address ?? "no address")
+    }
+  }
+
+  func testRealPagesOfASchemeOfTheApp() {
+    let senders = WebMessageSenders([WebOrigin(scheme: "app-local", host: "pages")])
+    for (address, reasons) in [
+      ("app-local://pages/index.html", []), ("app-local://other/index.html", [.origin]),
+    ] as [(String, Set<RejectionReason>)] {
+      let receiver = receive(senders) { $0.load(URLRequest(url: URL(string: address)!)) }
+      XCTAssertEqual(receiver.answers["page"], reasons, receiver.origins["page"] ?? "")
+    }
+  }
+
+  func testRealFrames() {
+    // The first frame has the origin of the page, the others have none.
+    let page = """
+      \(script("page"))
+      <iframe srcdoc="\(script("frame"))"></iframe>
+      <iframe sandbox="allow-scripts" srcdoc="\(script("sandbox"))"></iframe>
+      <iframe src="data:text/html,\(script("data"))"></iframe>
+      """
+    for (allowsFrames, frame) in [(false, [.origin]), (true, [])]
+      as [(Bool, Set<RejectionReason>)]
+    {
+      let senders = WebMessageSenders(
+        [WebOrigin(host: "shop.example.com")], allowsFrames: allowsFrames)
+      let receiver = receive(senders, count: 4) {
+        $0.loadHTMLString(page, baseURL: URL(string: "https://shop.example.com/"))
+      }
+      XCTAssertEqual(
+        receiver.answers,
+        ["page": [], "frame": frame, "sandbox": [.origin], "data": [.origin]],
+        "\(receiver.origins)")
     }
   }
 }

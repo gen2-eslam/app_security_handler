@@ -3,22 +3,28 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'access_risk.dart';
 import 'call_state.dart';
 import 'certificate_pinning.dart';
 import 'current_status_monitor.dart';
+import 'deep_link_policy.dart';
 import 'dev_mode_status.dart';
 import 'malware_scan.dart';
+import 'memory_integrity.dart';
 import 'passcode_status.dart';
 import 'platform/method_channel_security.dart';
 import 'platform/security_platform.dart';
+import 'request_decision.dart';
 import 'screen_protection.dart';
 import 'screen_protections.dart';
 import 'screen_recording_status.dart';
 import 'screenshot_event.dart';
 import 'screenshot_monitor.dart';
+import 'security_callbacks.dart';
 import 'security_config.dart';
 import 'security_event.dart';
 import 'security_mode.dart';
+import 'security_monitoring.dart';
 import 'security_reporter.dart';
 import 'security_threat.dart';
 import 'sensitive_clipboard.dart';
@@ -26,6 +32,7 @@ import 'server_verification.dart';
 import 'status_monitor.dart';
 import 'threat_checker.dart';
 import 'vpn_status.dart';
+import 'web_view_policy.dart';
 
 /// The entry point of the package.
 class AppSecurityHandler {
@@ -59,6 +66,199 @@ class AppSecurityHandler {
   late final _clipboard = SensitiveClipboard(_platform);
   late final _protections = ScreenProtections(_platform);
   final _configured = StreamController<void>.broadcast();
+  final _rejected = StreamController<RequestDecision>.broadcast();
+  final _phase = ValueNotifier(SecurityPhase.stopped);
+  SecurityCallbacks? _callbacks;
+  SecurityMonitoring? _monitoring;
+  List<String> _problems = const [];
+
+  /// Describes your app, starts the checks and calls [callbacks] with what they
+  /// find. This is all that most apps need:
+  ///
+  /// ```dart
+  /// await AppSecurityHandler.instance.initialize(
+  ///   config: SecurityConfig(androidPackageName: 'com.example.app'),
+  ///   callbacks: SecurityCallbacks(onRootDetected: (event) => signOut()),
+  /// );
+  /// ```
+  ///
+  /// When it completes, monitoring runs, but the first checks are usually not done
+  /// and nothing is known about the device. Wait for
+  /// [SecurityInitialization.initialChecks], or use
+  /// [SecurityCallbacks.onInitialChecksCompleted].
+  ///
+  /// It runs the checks in [SecurityConfig.threats]. If that is not set, it runs
+  /// [SecurityThreat.standard] and each threat that has a callback of its own.
+  ///
+  /// You can call it again, for example with another configuration. It then starts
+  /// over: the new callbacks get what is found now, also if the old ones knew it.
+  /// If two calls run at the same time, the last one counts.
+  Future<SecurityInitialization> initialize({
+    required SecurityConfig config,
+    required SecurityCallbacks callbacks,
+  }) async {
+    final before = _monitoring;
+    _monitoring = null;
+    _callbacks = callbacks;
+    configure(config);
+    // Before the old one ends, so that the checks they share go on.
+    final started = startMonitoring();
+    await before?.stop();
+    return started;
+  }
+
+  /// Calls [callbacks] from now on, in place of the ones before. If monitoring runs,
+  /// they first get every result that is there.
+  ///
+  /// [initialize] does this for you. Use it with [configure] and [startMonitoring]
+  /// if these belong to different parts of your app.
+  void attachListener(SecurityCallbacks callbacks) {
+    _callbacks = callbacks;
+    _monitoring?.attach(callbacks);
+  }
+
+  /// Calls nothing any more. Monitoring goes on until [stopMonitoring].
+  void detachListener() {
+    _callbacks = null;
+    _monitoring?.attach(null);
+  }
+
+  /// Starts the checks for the callbacks, with the values given to [configure]. It
+  /// changes nothing if they run already.
+  SecurityInitialization startMonitoring() {
+    var monitoring = _monitoring;
+    if (monitoring == null) {
+      monitoring = SecurityMonitoring(
+        eventsOf: _eventsOf,
+        threats: _followed,
+        callbacks: _callbacks,
+        scan: _startScan,
+        rejected: onRejectedRequest,
+        risks: onAccessRisk,
+        risk: () => accessRisk,
+        onDone: () => _phase.value = SecurityPhase.monitoring,
+      );
+      _monitoring = monitoring;
+      _phase.value = SecurityPhase.checking;
+      monitoring.start();
+    }
+    return SecurityInitialization(
+      initialChecks: monitoring.initialChecks,
+      problems: [..._problems, ..._silentCallbacks()],
+    );
+  }
+
+  /// Stops the checks for the callbacks, and calls none of them any more. Streams,
+  /// `SecurityGate` and reports have their own listeners and go on.
+  Future<void> stopMonitoring() async {
+    final monitoring = _monitoring;
+    _monitoring = null;
+    _phase.value = SecurityPhase.stopped;
+    await monitoring?.stop();
+  }
+
+  /// Checks again now everything that someone listens to. Only what changed is
+  /// reported. For an answer that you can wait for, use [checkThreat].
+  void refresh() {
+    _threats.recheck();
+    _vpnMonitor.refresh();
+    _passcodeMonitor.refresh();
+    _devModeMonitor.refresh();
+  }
+
+  /// Checks a link with [policy], and reports a rejected one to [onRejectedRequest]
+  /// and [SecurityCallbacks.onUnsafeDeepLink].
+  ///
+  /// Call it before your app uses a link: the package does not see links by itself. Use
+  /// [validateDeepLinkText] if you can get the link as text.
+  RequestDecision validateDeepLink(
+    Uri link, {
+    required DeepLinkPolicy policy,
+  }) => _report(policy.check(link));
+
+  /// The same for a link as Android or iOS delivered it. It sees more, because a [Uri]
+  /// has already repaired the link. See [DeepLinkPolicy.check].
+  RequestDecision validateDeepLinkText(
+    String link, {
+    required DeepLinkPolicy policy,
+  }) => _report(policy.checkText(link));
+
+  /// Checks the address of a page before your web view opens it, and reports a rejected
+  /// one. Call it from the web view's own callback.
+  RequestDecision validateWebViewNavigation(
+    Uri url, {
+    required WebViewPolicy policy,
+  }) => _report(policy.checkNavigation(url));
+
+  /// The same for a web view that gives the address as text. Prefer it.
+  RequestDecision validateWebViewNavigationText(
+    String url, {
+    required WebViewPolicy policy,
+  }) => _report(policy.checkNavigationText(url));
+
+  /// Checks a message from a web page, and reports a rejected one. Take [origin] and
+  /// [isMainFrame] from the web view and never from the message. See
+  /// [WebViewPolicy.checkMessage].
+  RequestDecision validateWebViewMessage(
+    String message, {
+    required Uri? origin,
+    required bool? isMainFrame,
+    required WebViewPolicy policy,
+  }) => _report(
+    policy.checkMessage(message, origin: origin, isMainFrame: isMainFrame),
+  );
+
+  RequestDecision _report(RequestDecision decision) {
+    if (!decision.isAllowed) _rejected.add(decision);
+    return decision;
+  }
+
+  /// Emits each request from outside that a policy of your app rejected, in Dart or
+  /// in your own native code.
+  ///
+  /// It only knows what your app gives to a policy: nothing is intercepted. This is a
+  /// broadcast stream.
+  late final Stream<RequestDecision> onRejectedRequest = Stream.multi((
+    controller,
+  ) {
+    final subscriptions = [
+      _rejected.stream.listen(controller.addSync),
+      _platform.onRejectedRequest.listen(
+        controller.addSync,
+        onError: controller.addErrorSync,
+      ),
+    ];
+    controller.onCancel = () =>
+        Future.wait([for (final each in subscriptions) each.cancel()]);
+  }, isBroadcast: true);
+
+  /// How far the monitoring for the callbacks is. It is not a security verdict.
+  ValueListenable<SecurityPhase> get phase => _phase;
+
+  Set<SecurityThreat> _followed() => {
+    ..._threats.enabled,
+    if (!_threats.hasOwnChoice) ...?_callbacks?.threats,
+  };
+
+  Future<MalwareScan>? _startScan() {
+    final rules = _threats.malwareRules;
+    return rules == null || defaultTargetPlatform != TargetPlatform.android
+        ? null
+        : scanForMalware(rules);
+  }
+
+  /// Callbacks that can never be called.
+  List<String> _silentCallbacks() => [
+    for (final threat
+        in _callbacks?.threats.difference(_followed()) ?? <SecurityThreat>{})
+      'There is a callback for ${threat.name}, but SecurityConfig.threats does '
+          'not have it',
+    if (_callbacks?.onMalwareDetected != null && _threats.malwareRules == null)
+      'onMalwareDetected needs SecurityConfig.malwareRules',
+    if ((_callbacks?.hasRiskCallback ?? false) && !_threats.hasServer)
+      'onDeviceControlRisk and the other risk callbacks need '
+          'SecurityConfig.serverVerification',
+  ];
 
   /// Checks once whether a VPN is running.
   ///
@@ -211,6 +411,13 @@ class AppSecurityHandler {
   void configure(SecurityConfig config) {
     _threats.config = config;
     _protections.isAllowed = config.mode == SecurityMode.production;
+    _problems = config.problems;
+    if (kDebugMode) {
+      for (final problem in config.mistakes) {
+        debugPrint('app_security_handler: $problem.');
+      }
+    }
+    _monitoring?.follow();
     _configured.add(null);
   }
 
@@ -241,18 +448,46 @@ class AppSecurityHandler {
   /// Throws a `MissingPluginException` on platforms other than Android and iOS.
   Future<ThreatStatus> checkThreat(SecurityThreat threat) => _check(threat);
 
+  /// What the newest verdict of your server said about other Android apps, such as
+  /// one that could control the device. It needs `serverVerification`.
+  ///
+  /// No check, policy or gate uses it. See `doc/app_access_risk.md`.
+  AccessRiskReport get accessRisk => _threats.accessRisk;
+
+  /// Every change of [accessRisk] that an answer of your server causes. A new
+  /// configuration resets it without an event. Listening does not ask your server: a check that
+  /// it decides does, such as [SecurityThreat.appIntegrity], or [checkAccessRisk].
+  Stream<AccessRiskReport> get onAccessRisk => _threats.onAccessRisk;
+
+  /// Asks your server now, for example before a payment. This costs one request to
+  /// Google. Look at [AccessRiskReport.isCurrent]: if it fails, you get the old one.
+  Future<AccessRiskReport> checkAccessRisk() => _threats.checkAccessRisk();
+
+  /// Checks once whether the app's own code was changed in memory.
+  ///
+  /// The same check as [SecurityThreat.memoryTampering], with types. It reads only
+  /// this app's memory, changes nothing, and never returns what the memory has. It can
+  /// use a scan of the last second. It works without `configure`.
+  ///
+  /// It cannot see that someone only reads the memory, and someone who controls the
+  /// device can hide from it.
+  Future<MemoryIntegrityReport> checkMemoryIntegrity() async =>
+      MemoryIntegrityReport.of(
+        await checkThreat(SecurityThreat.memoryTampering),
+      );
+
   Future<ThreatStatus> _check(
     SecurityThreat threat, {
     bool canReuse = false,
   }) async => switch (threat) {
     SecurityThreat.vpn => await ThreatChecker.limited(
-      checkVpn().then((status) => VpnEvent(status).threatStatus),
+      checkVpn().then((status) => _now(VpnEvent(status))),
     ),
     SecurityThreat.passcodeNotSet => await ThreatChecker.limited(
-      checkPasscode().then((status) => PasscodeEvent(status).threatStatus),
+      checkPasscode().then((status) => _now(PasscodeEvent(status))),
     ),
     SecurityThreat.devMode => await ThreatChecker.limited(
-      checkDevMode().then((status) => DevModeEvent(status).threatStatus),
+      checkDevMode().then((status) => _now(DevModeEvent(status))),
     ),
     _ when threat.onlyEvents => const ThreatStatus(
       ThreatState.unknown,
@@ -260,6 +495,9 @@ class AppSecurityHandler {
     ),
     _ => await _threats.check(threat, canReuse: canReuse),
   };
+
+  static ThreatStatus _now(SecurityEvent event) =>
+      event.threatStatus.at(DateTime.now());
 
   /// Checks once for every threat in `SecurityConfig.threats`, by default
   /// [SecurityThreat.standard]. It completes when all the checks have finished.
@@ -456,9 +694,9 @@ class AppSecurityHandler {
   /// Hides the app's content from accessibility services, which malware uses to
   /// read and control the screen, or shows it again.
   ///
-  /// Android 14 and later still show it to services that declare themselves
-  /// accessibility tools, such as TalkBack. Older versions hide it from all of
-  /// them, so blind users cannot use the app meanwhile: turn it on only for
+  /// Android 14 and later still show it to services that call themselves
+  /// accessibility tools, such as TalkBack. Older versions hide it from all
+  /// services, so blind users cannot use the app meanwhile: turn it on only for
   /// sensitive screens.
   ///
   /// Returns whether it is hidden now. Always false on iOS.

@@ -19,6 +19,8 @@ Every check answers with a `ThreatStatus`:
 | `state` | `ThreatState` | `detected`, `notDetected` or `unknown` |
 | `details` | `List<String>` | What was found, or why the state is unknown |
 | `source` | `ThreatSource` | Who decided: `local`, `server` or `fallback` |
+| `fallbackReason` | `FallbackReason?` | Why the device answered: `unreachable`, `noVerdict` or `notJudged` |
+| `checkedAt` | `DateTime?` | When the check ended, or when your server gave its verdict |
 
 - **`unknown` is not safe.** The check could not run, or the platform does not have it.
 - **`notDetected` is not proof.** A tool that hides itself can cause it too.
@@ -42,6 +44,9 @@ counts. Without a finding, the check is `unknown` and not `notDetected`, because
 everything.
 
 ## Three ways to ask
+
+To start everything at once and get a callback for each threat, see
+[Start with callbacks](callbacks.md). These work with it or without it.
 
 ```dart
 final security = AppSecurityHandler.instance;
@@ -139,6 +144,83 @@ if (result.outcome == RiskOutcome.deny) return refuse();
 - **There is no score.** A number would look exact, but nobody has measured how often each check is
   right on the phones of your users.
 
+### Require an answer
+
+Without more, a policy only looks at the results that you give it. To ask for evidence:
+
+| Option | Meaning |
+|---|---|
+| `required` | These need a clear answer. No result, `unknown`, not supported or a fallback is `missing` |
+| `requiredFromServer` | The same, and only your server counts |
+| `missing` | The outcome then, `verify` by default and never milder than `monitor` |
+| `maxAgeOf` | How old the answer of a check can be. Older ones are in `stale`, lead at least to `retry` and do not count for `required` |
+
+Not every check exists on both platforms, so give each platform its own `required`.
+
+### Policies to start from
+
+They are starting points and have not been measured. Change them with what you see in your reports.
+
+```dart
+// An app for everyone: record, and warn about what the user can change.
+const standard = RiskPolicy(
+  detected: {
+    SecurityThreat.hooks: RiskOutcome.warn,
+    SecurityThreat.passcodeNotSet: RiskOutcome.warn,
+  },
+);
+
+// A shop: a second step for the order, and nobody is refused by the device.
+const order = RiskPolicy(
+  detected: {
+    SecurityThreat.root: RiskOutcome.verify,
+    SecurityThreat.hooks: RiskOutcome.verify,
+    SecurityThreat.appIntegrity: RiskOutcome.deny,
+  },
+  unknown: {SecurityThreat.hooks: RiskOutcome.retry},
+);
+
+// A company app on managed devices. The company decides what is allowed.
+const company = RiskPolicy(
+  detected: {
+    SecurityThreat.root: RiskOutcome.deny,
+    SecurityThreat.hooks: RiskOutcome.deny,
+    SecurityThreat.appIntegrity: RiskOutcome.deny,
+    SecurityThreat.passcodeNotSet: RiskOutcome.deny,
+    SecurityThreat.outdatedSystem: RiskOutcome.deny,
+  },
+  required: {SecurityThreat.root, SecurityThreat.hooks},
+);
+
+// A new password, e-mail or phone number: who is it?
+const accountChange = RiskPolicy(
+  detected: {
+    SecurityThreat.hooks: RiskOutcome.deny,
+    SecurityThreat.root: RiskOutcome.verify,
+    SecurityThreat.biometricsChanged: RiskOutcome.verify,
+    SecurityThreat.deviceBinding: RiskOutcome.verify,
+    SecurityThreat.ongoingCall: RiskOutcome.warn,
+  },
+  required: {SecurityThreat.hooks},
+);
+
+// A payment on Android: only a fresh verdict of your server counts.
+const payment = RiskPolicy(
+  detected: {
+    SecurityThreat.root: RiskOutcome.deny,
+    SecurityThreat.hooks: RiskOutcome.deny,
+    SecurityThreat.appIntegrity: RiskOutcome.deny,
+    SecurityThreat.ongoingCall: RiskOutcome.warn,
+  },
+  requiredFromServer: {SecurityThreat.root, SecurityThreat.appIntegrity},
+  required: {SecurityThreat.hooks},
+  maxAgeOf: {SecurityThreat.root: Duration(minutes: 2)},
+);
+```
+
+A policy runs in the app, where it can be changed. For a payment, the server has to decide with
+[a proof of this request](server_verification.md#one-action).
+
 `signs` in the evidence, such as `root.file`, stay the same between versions, unlike `details`. They
 have no paths, names of apps or addresses.
 
@@ -190,7 +272,7 @@ security.configure(SecurityConfig(
 `checkThreat` and `onThreat` run any check you ask for, also one that is not in
 `threats`.
 
-`recheckInterval` repeats only root, hooks, debugger, ADB, Wi-Fi, location, automation,
+`recheckInterval` repeats only root, hooks, changed memory, debugger, ADB, Wi-Fi, location, automation,
 traffic interception, keyboard and accessibility services, only while someone listens and
 the app is open. The hook check reads the app's code in memory, so do not repeat it every second
 or two.
@@ -207,6 +289,7 @@ to sign in again first.
 |---|---|---|---|---|---|
 | [`root`](#root) | Yes | Yes | Yes | Yes | Yes |
 | [`hooks`](#hooks) | Yes | Yes | Yes | Yes | |
+| [`memoryTampering`](#memorytampering) | Yes | Yes | | Yes | |
 | [`debugger`](#debugger) | Yes | Yes | Yes | Yes | |
 | [`emulator`](#emulator) | Yes | Yes | Yes | | Yes |
 | [`appIntegrity`](#appintegrity) | Yes | Yes | Yes | | Yes |
@@ -309,6 +392,27 @@ A hooking framework such as Frida or LSPosed is inside the app, or code was chan
 
 Some SDKs change system code themselves. Test your release build on real devices before you
 lock because of it.
+
+### `memoryTampering`
+
+The app's own code, or a table that leads to it, was changed in memory, or lost its protection.
+It is not in `standard`. [Memory integrity](memory_integrity.md) explains it, and how it differs from
+`hooks`.
+
+| `details` | Platform | Meaning |
+|---|---|---|
+| `code:<library>` | Both | Code in memory differs from its file, or on iOS was written to |
+| `writableCode:<library>` | Both | The code of a library can be written to |
+| `table:<name>` | Both | A function table leads to other code |
+| `method:<class>.<name>` | Both | A watched method leads to other code |
+| `import:<name>` | Both | A system function that this package needs leads somewhere else |
+| `hidden:<library>` | Both | A library runs that the system's list does not have |
+| `library:memory` | Android | A library without a file. Weak: alone it is no detection |
+| `writableTable:<library>` | Both | A read-only table can be written to. Weak |
+| `code:generated` | iOS | Code made in memory. Weak |
+| `unchecked:<reason>` | Both | Something was found, and another part could not be checked |
+
+`unknown` has `noMemoryMap`, `noCodeCheck`, `uncheckedCode:<library>` or `noLibraryList`, as `hooks` does.
 
 ### `debugger`
 
@@ -514,12 +618,20 @@ assert(settings.state != ThreatState.detected, '${settings.details}');
 
 | `details` | Platform | Meaning | Fix |
 |---|---|---|---|
-| `backup` | Android | The app's data can be in a backup | `android:allowBackup="false"` |
+| `backup` | Android | The app's data can be in a backup | `android:allowBackup="false"`. Since Android 12 some phones still copy the data to a new phone: `dataExtractionRules` stops that |
 | `http` | Both | Plain http is allowed everywhere | Remove `usesCleartextTraffic` or `cleartextTrafficPermitted`, or `NSAllowsArbitraryLoads` on iOS |
 | `http:web`, `http:media`, `http:<domain>` | iOS | Plain http is allowed in web views, for media or for a domain | Remove the exception |
 | `tls:<domain>` | iOS | TLS 1.0 or 1.1, which are broken, are allowed for a domain | Remove `NSExceptionMinimumTLSVersion` |
 | `exported:<class>` | Android | Every other app can open this part of yours. A permission of the level `normal` does not help, because Android gives it to every app | `android:exported="false"`, or a permission of the level `signature` |
+| `exportedPath:<class>` | Android | A provider is protected, but some of its paths have a permission that every app can get | A permission of the level `signature` for these paths |
+| `undefinedPermission:<name>` | Android | A part of the app needs a permission with the app's own name that nobody defines. Another app can define it | Define it with the level `signature` |
+| `normalPermission:<name>` | Android | The app defines a permission that every app gets | `android:protectionLevel="signature"` |
+| `forwardSecrecy:<domain>` | iOS | Old traffic can be read by someone who gets the server's key later | Remove `NSExceptionRequiresForwardSecrecy` |
 | `fileSharing` | iOS | A computer can read the app's Documents folder | Remove `UIFileSharingEnabled` |
+| `fileSharing:otherApps` | iOS | The user can also open that folder in other apps | Remove `LSSupportsOpeningDocumentsInPlace` or `UISupportsDocumentBrowser` |
+
+The [application security audit](application_security_audit.md) finds more, and while you build. It reads the
+settings on your computer and also names the line to fix.
 
 If you need a setting, copy its text to `acceptedSettings` in `SecurityConfig`, for example
 `acceptedSettings: ['backup']` if you exclude your secrets from the backup with

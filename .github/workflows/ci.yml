@@ -1,0 +1,131 @@
+# Checks each change. It publishes nothing and needs no secrets.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.47.6
+
+jobs:
+  dart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &flutter
+        name: Install Flutter
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" pub get
+      - run: dart format --output=none --set-exit-if-changed lib test tool bin security_lab example/lib example/integration_test
+      - run: flutter analyze
+      - name: The app of the security testing lab
+        working-directory: security_lab/protected_app
+        run: flutter pub get && flutter analyze
+      - run: flutter test --timeout 60s
+      - name: The package is ready to publish
+        run: flutter pub publish --dry-run
+
+  api:
+    # Fails if a change breaks apps that use the last release. If it must, the next
+    # version has to say so.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - *flutter
+      - name: Compare the public API with the last release
+        run: |
+          git worktree add "$RUNNER_TEMP/last" "$(git describe --tags --abbrev=0)"
+          dart pub global activate dart_apitool 0.23.2
+          dart pub global run dart_apitool:main diff --old "$RUNNER_TEMP/last" --new . --version-check-mode none --no-check-sdk-version
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - *flutter
+      - name: Build a release APK, signed with a debug key
+        working-directory: example
+        run: flutter build apk --release
+      - name: Audit the settings of the example
+        working-directory: example
+        run: dart run app_security_handler:audit --platform android --config ../tool/example_audit.json
+      - name: The native code on its own, with made-up memory lists
+        run: |
+          clang++ -std=c++17 -Wall -Wextra -Werror -fno-sanitize-recover=all -fsanitize=address,undefined \
+            -I android/src/main/cpp android/src/test/cpp/memory_map_test.cpp -o "$RUNNER_TEMP/memory_map_test"
+          "$RUNNER_TEMP/memory_map_test"
+      - name: Unit tests
+        working-directory: example/android
+        run: ./gradlew :app_security_handler:testDebugUnitTest
+      - name: The native library is there and shows no names
+        run: |
+          unzip -q example/build/app/outputs/flutter-apk/app-release.apk 'lib/*' -d "$RUNNER_TEMP/apk"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            library="$RUNNER_TEMP/apk/lib/$abi/libapp_security_handler.so"
+            test -f "$library"
+            test "$(nm -D --defined-only "$library" | awk '{print $NF}' | sed 's/@.*//' | sort -u)" = JNI_OnLoad
+          done
+
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *flutter
+      - name: Build without a signature
+        working-directory: example
+        run: flutter build ios --release --no-codesign
+      - name: Unit tests
+        working-directory: example
+        run: |
+          flutter build ios --simulator --debug --config-only
+          device=$(xcrun simctl list devices available --json | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcodebuild test -workspace ios/Runner.xcworkspace -scheme Runner -destination "id=$device" -quiet
+
+  supply-chain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Look for secrets, also in old commits
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/gitleaks.tar.gz" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner .
+      - name: Look for dependencies with known problems
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/osv-scanner" https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64
+          echo "57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f  $RUNNER_TEMP/osv-scanner" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          "$RUNNER_TEMP/osv-scanner" scan source --recursive .

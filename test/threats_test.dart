@@ -334,4 +334,48 @@ void main() {
       emitsInOrder([CallState.ongoing, CallState.stopped]),
     );
   });
+
+  test('keeps its own copy of every list', () {
+    final hashes = <String>[];
+    final ids = ['com.app'];
+    final threats = {SecurityThreat.root};
+    final config = SecurityConfig(
+      androidCertificateHashes: hashes,
+      iosBundleIds: ids,
+      threats: threats,
+    );
+    ids.add('com.evil');
+    threats.clear();
+    expect(config.iosBundleIds, ['com.app']);
+    expect(config.threats, {SecurityThreat.root});
+    expect(() => config.iosBundleIds.add('x'), throwsUnsupportedError);
+    expect(
+      () => config.androidCertificateHashes.add('x'),
+      throwsUnsupportedError,
+    );
+    expect(() => config.threats!.clear(), throwsUnsupportedError);
+  });
+
+  test('tells about values that cannot be wanted', () {
+    expect(SecurityConfig(androidPackageName: 'com.app').problems, isEmpty);
+    expect(
+      SecurityConfig(
+        androidPackageName: ' ',
+        iosBundleIds: const [''],
+        minimumAndroidSdk: 21,
+      ).problems,
+      [
+        contains('androidPackageName'),
+        contains('iosBundleIds'),
+        contains('minimumAndroidSdk'),
+      ],
+    );
+    expect(SecurityConfig(threats: const {}).problems, hasLength(1));
+    expect(
+      SecurityConfig(threats: const {SecurityThreat.outdatedSystem})
+          .problems
+          .single,
+      contains('outdatedSystem needs'),
+    );
+  });
 }

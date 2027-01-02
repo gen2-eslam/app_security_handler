@@ -1,8 +1,16 @@
 package com.appsecurity.app_security_handler.threats
 
+import android.content.Context
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.pm.PathPermission
 import android.content.pm.PermissionInfo
+import android.content.pm.ProviderInfo
 import com.appsecurity.app_security_handler.detectors.DetectionState
+import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
 import java.io.File
@@ -120,6 +128,109 @@ internal class OptionalDetectorsTest {
         assertFalse(isOpen("signature"))
         // Such as one of Google Play services on a phone without them.
         assertFalse(isOpen("missing"))
+    }
+
+    /** What the real reader finds for an app with these parts, without backup and http. */
+    private fun readSettings(
+        providers: List<ProviderInfo> = emptyList(),
+        receivers: List<ActivityInfo> = emptyList(),
+        permissions: List<PermissionInfo> = emptyList(),
+        levels: Map<String, Int> = emptyMap(),
+    ): List<String> {
+        val packages = mock(PackageManager::class.java)
+        `when`(packages.getPermissionInfo(anyString(), anyInt())).thenAnswer { call ->
+            val level = levels[call.getArgument(0)] ?: throw PackageManager.NameNotFoundException()
+            permission("any", level)
+        }
+        val info = mock(PackageInfo::class.java)
+        info.providers = providers.toTypedArray()
+        info.receivers = receivers.toTypedArray()
+        info.permissions = permissions.toTypedArray()
+        `when`(packages.getPackageInfo(anyString(), anyInt())).thenReturn(info)
+        val context = mock(Context::class.java)
+        `when`(context.packageManager).thenReturn(packages)
+        `when`(context.packageName).thenReturn("my.app")
+        `when`(context.applicationInfo).thenReturn(mock(ApplicationInfo::class.java))
+        val settings = InsecureSettingsDetector.read(context, launcher = emptySet(), allowsHttp = false)
+        return InsecureSettingsDetector { settings }.check(emptyMap<String, Any>()).details
+    }
+
+    private fun permission(
+        name: String,
+        level: Int,
+    ) = mock(PermissionInfo::class.java).also {
+        it.name = name
+        `when`(it.protection).thenReturn(level)
+    }
+
+    private fun provider(
+        permission: String?,
+        vararg paths: Pair<String?, String?>,
+        exported: Boolean = true,
+    ) = mock(ProviderInfo::class.java).also { provider ->
+        provider.name = "my.Provider"
+        provider.exported = exported
+        provider.readPermission = permission
+        provider.writePermission = permission
+        provider.pathPermissions =
+            paths.map { (read, write) ->
+                mock(PathPermission::class.java).also {
+                    `when`(it.readPermission).thenReturn(read)
+                    `when`(it.writePermission).thenReturn(write)
+                }
+            }.toTypedArray()
+    }
+
+    private val levels =
+        mapOf(
+            "strong" to PermissionInfo.PROTECTION_SIGNATURE,
+            "weak" to PermissionInfo.PROTECTION_NORMAL,
+        )
+
+    @Test
+    fun `a weak permission of a path opens a protected provider`() {
+        fun read(provider: ProviderInfo) = readSettings(listOf(provider), levels = levels)
+
+        assertEquals(emptyList(), read(provider("strong")))
+        assertEquals(emptyList(), read(provider("strong", "strong" to "strong")))
+        // A path without a permission of its own keeps that of the provider.
+        assertEquals(emptyList(), read(provider("strong", null to "strong")))
+        assertEquals(listOf("exportedPath:my.Provider"), read(provider("strong", "weak" to null)))
+        assertEquals(listOf("exportedPath:my.Provider"), read(provider("strong", null to "weak")))
+        assertEquals(listOf("exported:my.Provider"), read(provider(null, "weak" to null)))
+        assertEquals(emptyList(), read(provider("strong", "weak" to null, exported = false)))
+    }
+
+    @Test
+    fun `only an own permission that is missing is surely a mistake`() {
+        fun read(permission: String) =
+            readSettings(
+                receivers =
+                    listOf(
+                        mock(ActivityInfo::class.java).also {
+                            it.name = "my.Receiver"
+                            it.exported = true
+                            it.permission = permission
+                        },
+                    ),
+                levels = levels,
+            )
+
+        assertEquals(listOf("undefinedPermission:my.app.TYPO"), read("my.app.TYPO"))
+        // Android also hides the permissions of an app that this one cannot see.
+        assertEquals(emptyList(), read("com.google.android.c2dm.permission.SEND"))
+        assertEquals(emptyList(), read("my.application.OTHER"))
+        assertEquals(emptyList(), read("strong"))
+    }
+
+    @Test
+    fun `a permission of the app that every app gets is reported`() {
+        val normal = permission("my.app.NORMAL", PermissionInfo.PROTECTION_NORMAL)
+        val signature = permission("my.app.SIGNATURE", PermissionInfo.PROTECTION_SIGNATURE)
+        assertEquals(
+            listOf("normalPermission:my.app.NORMAL"),
+            readSettings(permissions = listOf(normal, signature)),
+        )
     }
 
     @Test

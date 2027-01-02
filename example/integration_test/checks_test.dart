@@ -14,6 +14,7 @@ void main() {
     final notHere = Platform.isIOS
         ? {
             SecurityThreat.adb,
+            SecurityThreat.devMode,
             // Without `trustedTime`.
             SecurityThreat.timeSpoofing,
             SecurityThreat.multiInstance,
@@ -48,6 +49,38 @@ void main() {
       SecurityThreat.hooks,
     );
     expect(hooks.state, ThreatState.notDetected, reason: '${hooks.details}');
+    final memory = await AppSecurityHandler.instance.checkMemoryIntegrity();
+    expect(memory.state, ThreatState.notDetected, reason: '$memory');
+    expect(memory.isComplete, isTrue, reason: '$memory');
+  });
+
+  testWidgets('initialize reports the same results to the callbacks', (
+    _,
+  ) async {
+    final security = AppSecurityHandler.instance;
+    final updates = <SecurityUpdate>[];
+    final errors = <SecurityError>[];
+    final watch = Stopwatch()..start();
+    final started = await security.initialize(
+      config: SecurityConfig(threats: SecurityThreat.values.toSet()),
+      callbacks: SecurityCallbacks(
+        onSecurityEvent: updates.add,
+        onError: errors.add,
+      ),
+    );
+    final ready = watch.elapsedMilliseconds;
+    final summary = await started.initialChecks;
+    final checked = watch.elapsedMilliseconds;
+    debugPrint('INIT returned $ready ms, first checks $checked ms');
+    expect(errors, isEmpty);
+    expect(summary.isComplete, isTrue, reason: '${summary.unanswered}');
+    expect(updates.map((each) => each.threat).toSet(), summary.results.keys);
+    expect(
+      summary.results[SecurityThreat.hooks]!.state,
+      ThreatState.notDetected,
+    );
+    await security.stopMonitoring();
+    expect(security.phase.value, SecurityPhase.stopped);
   });
 
   testWidgets('the benchmark runs', (_) async {

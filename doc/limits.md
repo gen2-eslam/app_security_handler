@@ -7,6 +7,11 @@ What the package cannot see or do, and what can cause a false alarm.
 Treat the result as a risk signal, not proof. Log it on your server with other
 signals instead of blocking the user on it alone.
 
+- Callbacks, `RiskPolicy` and `SecurityGate` run in the app. A changed app can skip them.
+- A `SecurityUpdate` tells when something changed. Before a sensitive action, ask again.
+- `ContinuousVerification` uses timers, which stop while the system suspends the app. It asks again
+  when the app returns.
+- The time in `checkedAt` comes from the device's clock. Your server has to use its own.
 - A VPN on the router cannot be seen from the device.
 - On Android, a VPN that the user set to exclude your app is not reported.
 - On iOS, `__SCOPED__` is not documented by Apple and may change.
@@ -46,6 +51,8 @@ signals instead of blocking the user on it alone.
 - No `method:` in the details of `hooks` does not mean that no Java method was replaced.
   On Android 17, Frida left the method alone and changed code in `libart.so` that many
   methods share. That is reported as `code:libart.so`, without the name of the method.
+- `memoryTampering` does not see that someone only reads the memory, or changes your app's data. It
+  has [limits of its own](memory_integrity.md#what-it-cannot-do).
 - `answer:` in the details of `hooks` means that Java and the system gave different answers
   to the same question, for example `answer:File.exists`. Only `File.exists` and
   `SystemProperties.get` are compared, for the files of root tools and a few properties. A
@@ -156,8 +163,14 @@ signals instead of blocking the user on it alone.
 - `untrustedKeyboard` trusts every keyboard from the store and the system, and those can
   send what is typed to their maker too.
 - `insecureSettings` does not see which files a backup leaves out, or http that Android
-  allows for single domains. An exported part can be safe if it checks its callers. A permission that no app
-  on the device defines counts as protected, although another app could define it.
+  allows for single domains. Android also says that http is not
+  allowed as soon as one domain forbids it. The [audit](application_security_audit.md) reads the file itself.
+- An exported part can be safe if it checks its callers. `undefinedPermission` only knows permissions that
+  start with the name of your app.
+- `setObscuredTouchBlocking` ignores touches that go through another window, and not those beside it.
+  `setOverlayBlocking` hides the other windows, from Android 12.
+- Nothing looks at links, web views, intents or callers by itself. Your app has to pass them to
+  [the policies](callbacks.md#callbacks-that-are-no-threats).
 - The http settings do not apply to Dart's `HttpClient`, which can always use plain http.
   [`pinnedHttpClient`](certificate_pinning.md) refuses it.
 - `SecurityGate` hides the app from an honest user on a bad device. With `verification` too, someone

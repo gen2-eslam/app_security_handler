@@ -1,3 +1,69 @@
+## Unreleased
+
+Nothing is removed, and no new check is on by default. `insecureSettings`, if you use it, can find more.
+
+New, all optional:
+
+* `SecurityThreat.memoryTampering`, `onMemoryTamperingDetected` and `checkMemoryIntegrity` find changes to
+  the app's own code in memory. They also look at memory that lost its protection, at libraries that hide
+  from the linker, and at the functions that this package needs. See `doc/memory_integrity.md`.
+* Your server can send Google's app access risk and Play Protect state to the app: `accessRisk`,
+  `checkAccessRisk`, `onDeviceControlRisk` and three more callbacks. See `doc/app_access_risk.md`.
+* `DeepLinkPolicy` and `WebViewPolicy` say which links, pages and messages your app accepts. You call
+  them, and `onUnsafeDeepLink` and the other callbacks hear what was rejected. See
+  `doc/deep_link_security.md` and `doc/webview_security.md`.
+* Android: `IntentPolicy`, `CallerPolicy` and `InternalReceiver` check what other apps send to your own
+  Kotlin code. iOS: `WebMessageSenders` does it for your own `WKWebView`. See
+  `doc/android_ipc_security.md` and `doc/ios_platform_security.md`.
+* `dart run app_security_handler:audit` looks for unsafe settings of your app on your computer. See
+  `doc/application_security_audit.md`.
+* `RiskPolicy` counts a change that both `hooks` and `memoryTampering` found only once.
+
+Changed:
+
+* `insecureSettings` can find more: `exportedPath:`, `undefinedPermission:` and `normalPermission:` on
+  Android, and `forwardSecrecy:` and `fileSharing:otherApps` on iOS. Accept what you need in
+  `acceptedSettings`.
+
+If you have a `switch` over `SecurityThreat` without a default, add the new value.
+
+## 1.11.0
+
+One call to start, a callback for each threat, and stricter rules for answers that are missing.
+Nothing is removed, and apps that use 1.10.0 compile without a change. Read *Changed* if you use
+`serverVerification`.
+
+New, all optional:
+
+* `initialize` takes the configuration and `SecurityCallbacks`, and starts the checks. Every threat has
+  a callback of its own, and there are general ones for what was found, resolved, unknown or not
+  supported, and for errors. `startMonitoring`, `stopMonitoring`, `attachListener`, `detachListener`,
+  `refresh` and `phase` control it. See `doc/callbacks.md`.
+* `RiskPolicy.required`, `requiredFromServer`, `missing` and `maxAgeOf` ask for evidence. Without
+  them, a check that never ran changed nothing.
+* `GateVerification.continuous` keeps asking for the required answers while the app is open. You have to
+  choose whether the app stays open or is covered when they are lost.
+* `ServerVerification.decides` says which threats your server judges.
+* `ThreatStatus.fallbackReason` and `checkedAt` tell why the device answered, and when.
+* `SecurityConfig.malwareRules` scans once when the callbacks start, and `SecurityConfig.problems` tells
+  about values that are probably a mistake.
+* `tool/check_release.dart` also fails if a native library is missing for a processor, and compares the
+  package name with `--package`.
+* The example starts with a small app. The page with every check is now `lib/all_checks.dart`.
+
+Changed:
+
+* If your server answers but leaves out a field, the local result for it is now
+  `ThreatSource.fallback`, and not `local`. A `SecurityGate` with that threat in `required` stays
+  closed. If your server never judges it, leave it out of `decides`.
+* On iOS, `devMode` is now `unknown` with `notSupported`, as the other checks that iOS does not have.
+
+Fixed:
+
+* A bad verdict of your server was forgotten when a later answer left out that field.
+* After `configure`, a new listener could first get a result of the old configuration.
+* A list that was given to `SecurityConfig` could be changed afterwards.
+
 ## 1.10.0
 
 New features and fixes, and nothing to change in your code. Nothing new is on by default, and no

@@ -19,14 +19,14 @@ and older are open to StrandHogg, where another app shows its own screen in plac
 
 ## 2. Install
 
-The package is not on pub.dev yet. Add it from GitHub, at a fixed version:
+The package is not on pub.dev yet. Add it from GitHub:
 
 ```yaml
 dependencies:
   app_security_handler:
     git:
       url: https://github.com/gen2-eslam/app_security_handler.git
-      ref: 1.10.0
+      ref: main # Or a commit, so that it cannot change under you
 ```
 
 ```bash
@@ -70,27 +70,36 @@ or see less:
 
 ## 4. Describe your app
 
-Call `configure` once, before `runApp`. A repackaged app has another name or another
+Call `initialize` once, before `runApp`. A repackaged app has another name or another
 signature, and the package can only see that if it knows yours:
 
 ```dart
 import 'package:app_security_handler/app_security_handler.dart';
 import 'package:flutter/material.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  AppSecurityHandler.instance.configure(
-    SecurityConfig(
+  await AppSecurityHandler.instance.initialize(
+    config: SecurityConfig(
       mode: SecurityMode.fromBuild,
       androidPackageName: 'com.example.app',
       androidCertificateHashes: ['<base64 SHA-256 of the signing certificate>'],
       iosBundleIds: ['com.example.app'],
       iosTeamId: 'A1B2C3D4E5',
     ),
+    callbacks: SecurityCallbacks(
+      onRootDetected: (event) => report('root'),
+      onJailbreakDetected: (event) => report('jailbreak'),
+      onHookDetected: (event) => report('hook'),
+      onError: (error) => debugPrint('$error'),
+    ),
   );
   runApp(const MyApp());
 }
 ```
+
+[Start with callbacks](callbacks.md) has every callback and when it is called. If you only want
+single checks or streams, call `configure(config)` instead: nothing runs until you ask.
 
 ### Where to find the values
 
@@ -163,8 +172,39 @@ SecurityGate(
   answer, and `progress.retry` runs it again. **An honest user whose device cannot answer does not
   get in**, so use it only where that is better than an open app. With `serverVerification`, a check
   that your server decides also needs your server: `ThreatSource.fallback` is not a clear answer.
+- A check that the device does not have is not waited for.
 - The app is not built meanwhile, so there is no `Navigator` yet. Do not open a page or a dialog
   from `builder`.
+
+### Keep verifying while the app is open
+
+By default, a required answer is needed once. `continuous` keeps asking for it:
+
+```dart
+GateVerification(
+  required: const {SecurityThreat.hooks},
+  continuous: ContinuousVerification(
+    whenLost: GateFailure.close, // Or stayOpen
+    maxAge: const Duration(minutes: 15),
+    grace: const Duration(minutes: 1),
+    onLost: (threats) => report('no answer: $threats'),
+  ),
+  builder: ...,
+)
+```
+
+- An answer counts for `maxAge`. Then the check runs again, and asks your server if it decides.
+- If there is no clear answer for `grace`, it is lost. You have to choose what happens then:
+
+  | `whenLost` | Good | Bad |
+  |---|---|---|
+  | `GateFailure.stayOpen` | A tunnel or a server that is down stops nobody | Blocking the check stops nobody either. You only hear of it in `onLost` |
+  | `GateFailure.close` | The app is covered without an answer | Honest users are covered too when their network or your server fails |
+
+- The covered app keeps its state, and comes back by itself when the answer does.
+- After more than `maxAge` in the background, `close` covers the app until it is verified again.
+- It decides only what this app shows. Your server must refuse a request without a fresh verdict by
+  itself.
 
 Protect the screen while a sensitive page is open:
 
@@ -215,8 +255,9 @@ every build is `production`.
 
 - [ ] The build is made without `SECURITY_MODE=testing`. For an APK,
       [`tool/check_release.dart`](../tool/check_release.dart) builds it and fails if the mode, the
-      certificate or the debugger setting is wrong. Copy it to your app and use it in your CI.
+      certificate, the package name or the debugger setting is wrong, or a native library is missing. Copy it to your app and use it in your CI.
       It does not check an app bundle or an iOS app.
+- [ ] `SecurityInitialization.problems` is empty in a build with your release values.
 - [ ] `appIntegrity` is `notDetected` in the app that you install **from the store**. A wrong
       hash would lock out every user.
 - [ ] Your release build has run on real, honest devices of several makers, and none of the

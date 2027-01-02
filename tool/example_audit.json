@@ -1,0 +1,9 @@
+{
+  "accepted": [
+    {
+      "id": "android.backup.unrestricted",
+      "subject": "application",
+      "reason": "The example has no user data, and shows what insecureSettings finds"
+    }
+  ]
+}

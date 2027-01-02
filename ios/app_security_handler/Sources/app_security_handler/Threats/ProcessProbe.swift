@@ -7,6 +7,33 @@ import MachO
   import app_security_handler_native
 #endif
 
+/// Keeps the answer of a slow scan for a moment.
+final class Recent<T> {
+  private let maxAge: UInt64
+  private let now: () -> UInt64
+  private let scan: () -> T
+  private var last: (time: UInt64, value: T)?
+
+  init(
+    maxAge: UInt64 = NSEC_PER_SEC,
+    now: @escaping () -> UInt64 = { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) },
+    _ scan: @escaping () -> T
+  ) {
+    self.maxAge = maxAge
+    self.now = now
+    self.scan = scan
+  }
+
+  func get() -> T {
+    // From the start of the scan, because the memory can change while it runs.
+    let time = now()
+    if let last, time - last.time < maxAge { return last.value }
+    let value = scan()
+    last = (time, value)
+    return value
+  }
+}
+
 /// What the checks read from the system. Tests replace it.
 struct ProcessProbe {
   /// Asks the kernel directly.
@@ -67,6 +94,19 @@ struct ProcessProbe {
 
   /// Functions that now lead to a jailbreak's library or to code made in memory.
   var changedFunctions: () -> [String] = FunctionScanner.scan
+
+  /// Memory that is not as iOS leaves it, or nil if that cannot be checked.
+  var memoryChanges: () -> [String]? = MemoryScanner.changes
+
+  /// For checks that run one after the other, so that each slow scan runs once. Only for
+  /// one thread.
+  func sharingScans() -> ProcessProbe {
+    var shared = self
+    shared.modifiedCode = Recent(modifiedCode).get
+    shared.changedFunctions = Recent(changedFunctions).get
+    shared.hiddenLibraries = Recent(hiddenLibraries).get
+    return shared
+  }
 
   /// Whether the app can write where the sandbox forbids it.
   var canWriteOutsideSandbox: () -> Bool = {

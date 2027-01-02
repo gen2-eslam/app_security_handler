@@ -75,6 +75,7 @@ void main() {
     bool keyAttestation = false,
     Duration timeout = const Duration(seconds: 5),
     Duration reuseFor = const Duration(minutes: 10),
+    Set<SecurityThreat>? decides,
   }) => handler.configure(
     SecurityConfig(
       serverVerification: ServerVerification(
@@ -85,6 +86,7 @@ void main() {
         androidKeyAttestation: keyAttestation,
         timeout: timeout,
         reuseFor: reuseFor,
+        decides: decides,
         onFailure: failures.add,
       ),
     ),
@@ -189,7 +191,8 @@ void main() {
       }
       expect(local, isEmpty);
       final app = await handler.checkThreat(SecurityThreat.appIntegrity);
-      expect(app.source, ThreatSource.local);
+      expect(app.source, ThreatSource.fallback);
+      expect(app.fallbackReason, FallbackReason.notJudged);
       expect(local, ['appIntegrity']);
     },
   );
@@ -377,7 +380,7 @@ void main() {
       ]);
     });
 
-    test('but one verdict is enough, good or bad', () async {
+    test('a partial one is a fallback for what it leaves out', () async {
       for (final verdict in const [
         ServerVerdict(isAppGenuine: true),
         ServerVerdict(isAppGenuine: false),
@@ -387,9 +390,40 @@ void main() {
       ]) {
         configure((_) => verdict);
         final all = await handler.checkAllThreats();
-        expect(policy.evaluate(all).isFallback, isFalse);
-        expect(policy.evaluate(all).outcome, RiskOutcome.monitor);
+        expect(
+          _covered.where((t) => all[t]!.source == ThreatSource.server),
+          isNotEmpty,
+        );
+        for (final status in all.values.where(
+          (s) => s.source == ThreatSource.fallback,
+        )) {
+          expect(status.fallbackReason, FallbackReason.notJudged);
+        }
+        expect(policy.evaluate(all).outcome, RiskOutcome.deny);
       }
+    });
+
+    test('unless the app says that its server does not judge it', () async {
+      configure(
+        (_) => const ServerVerdict(isAppGenuine: true),
+        decides: {SecurityThreat.appIntegrity},
+      );
+      final all = await handler.checkAllThreats();
+      expect(all[SecurityThreat.appIntegrity]!.source, ThreatSource.server);
+      expect(all[SecurityThreat.root]!.source, ThreatSource.local);
+      expect(policy.evaluate(all).isFallback, isFalse);
+      expect(
+        () => configure((_) => _good, decides: {SecurityThreat.hooks}),
+        throwsArgumentError,
+      );
+      expect(
+        () => configure((_) => _good, timeout: Duration.zero),
+        throwsArgumentError,
+      );
+      expect(
+        () => configure((_) => _good, reuseFor: const Duration(seconds: -1)),
+        throwsArgumentError,
+      );
     });
 
     test('until the server has one', () async {
@@ -591,11 +625,84 @@ void main() {
       expect(away.source, ThreatSource.fallback);
     });
 
-    test('until the server leaves it to the device', () async {
+    test('also if the server then only judges something else', () async {
       await handler.checkThreat(root);
       answer = () => const ServerVerdict(isAppGenuine: true);
       final status = await handler.checkThreat(root);
-      expect(status, const ThreatStatus(ThreatState.notDetected));
+      expect(status.state, ThreatState.detected);
+      expect(status.source, ThreatSource.server);
+      // A good verdict is not kept this way.
+      answer = () => const ServerVerdict(isFromStore: true);
+      final app = await handler.checkThreat(SecurityThreat.appIntegrity);
+      expect(app.source, ThreatSource.fallback);
+      answer = () => _good;
+      expect((await handler.checkThreat(root)).state, ThreatState.notDetected);
+    });
+
+    test('each on its own', () async {
+      answer = () =>
+          const ServerVerdict(isAppGenuine: false, isDeviceGenuine: false);
+      await handler.checkThreat(root);
+      answer = () => const ServerVerdict(isDeviceGenuine: true);
+      final device = await handler.checkThreat(root);
+      final app = await handler.checkThreat(SecurityThreat.appIntegrity);
+      expect(device.state, ThreatState.notDetected);
+      expect(app.state, ThreatState.detected);
+      expect(app.source, ThreatSource.server);
+    });
+
+    test('a bad boot outlives a good device', () async {
+      answer = () =>
+          const ServerVerdict(isDeviceGenuine: false, isBootGenuine: false);
+      // The bad boot explains it, so the device answers.
+      final first = await handler.checkThreat(root);
+      expect(first.source, ThreatSource.local);
+      answer = () => const ServerVerdict(isDeviceGenuine: true);
+      final boot = await handler.checkThreat(SecurityThreat.bootloader);
+      expect(boot.state, ThreatState.detected);
+      // The boot is fine now. That was never a verdict on root.
+      answer = () =>
+          const ServerVerdict(isDeviceGenuine: false, isBootGenuine: false);
+      await handler.checkThreat(root);
+      answer = () => const ServerVerdict(isBootGenuine: true);
+      final after = await handler.checkThreat(root);
+      expect(after.state, ThreatState.notDetected);
+      expect(after.source, ThreatSource.fallback);
+    });
+
+    test('and keeps the time at which it was given', () async {
+      final before = DateTime.now();
+      final first = await handler.checkThreat(root);
+      expect(first.checkedAt!.isBefore(before), isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      answer = () => throw Exception('offline');
+      expect((await handler.checkThreat(root)).checkedAt, first.checkedAt);
+    });
+
+    test('until configure gets another ServerVerification', () async {
+      ServerVerification server() => ServerVerification(
+        challenge: () async => '0123456789abcdef',
+        verify: (_) async => answer(),
+        androidCloudProjectNumber: 1,
+      );
+      final same = server();
+      handler.configure(SecurityConfig(serverVerification: same));
+      await handler.checkThreat(root);
+      answer = () => throw Exception('offline');
+      handler.configure(SecurityConfig(serverVerification: same));
+      expect((await handler.checkThreat(root)).state, ThreatState.detected);
+      // Such as another user.
+      handler.configure(SecurityConfig(serverVerification: server()));
+      expect((await handler.checkThreat(root)).source, ThreatSource.fallback);
+    });
+
+    test('a failure says why', () async {
+      answer = () => throw Exception('offline');
+      final away = await handler.checkThreat(root);
+      expect(away.fallbackReason, FallbackReason.unreachable);
+      answer = () => const ServerVerdict();
+      final empty = await handler.checkThreat(root);
+      expect(empty.fallbackReason, FallbackReason.noVerdict);
     });
   });
 
@@ -623,7 +730,7 @@ void main() {
       final server = verifier();
       await server.check(root, canReuse: false);
       answer = () => const ServerVerdict(isDeviceGenuine: false);
-      final status = (await server.repeat(root))!.status!;
+      final status = (await server.repeat(root)).status!;
       expect(status.state, ThreatState.detected);
       expect(status.source, ThreatSource.server);
       expect(proofs, hasLength(2));
@@ -637,7 +744,7 @@ void main() {
       ]) {
         proofs.clear();
         await server.check(root, canReuse: false);
-        final status = (await server.repeat(root))!.status!;
+        final status = (await server.repeat(root)).status!;
         expect(status.state, ThreatState.notDetected);
         expect(proofs, hasLength(1));
       }
@@ -648,7 +755,7 @@ void main() {
       final server = verifier();
       await server.check(root, canReuse: false);
       answer = () => throw Exception('offline');
-      final status = (await server.repeat(root))!.status!;
+      final status = (await server.repeat(root)).status!;
       expect(status.state, ThreatState.detected);
       expect(proofs, hasLength(1));
     });
@@ -658,9 +765,11 @@ void main() {
       final server = verifier();
       await server.check(root, canReuse: false);
       answer = () => throw Exception('offline');
-      // Null makes it a fallback.
-      expect(await server.repeat(root), isNull);
-      expect(await server.repeat(root), isNull);
+      for (var i = 0; i < 2; i++) {
+        final away = await server.repeat(root);
+        expect(away.status, isNull);
+        expect(away.fallback, FallbackReason.unreachable);
+      }
       expect(proofs, hasLength(2));
       expect(failures, hasLength(1));
     });
@@ -669,7 +778,7 @@ void main() {
       answer = () => const ServerVerdict(isAppGenuine: true);
       final server = verifier();
       await server.check(root, canReuse: false);
-      expect((await server.repeat(root))!.status, isNull);
+      expect((await server.repeat(root)).status, isNull);
       expect(proofs, hasLength(1));
     });
   });
@@ -756,5 +865,35 @@ void main() {
       () => ServerVerdict.fromJson({'isAppGenuine': 'true'}),
       throwsA(isA<TypeError>()),
     );
+  });
+
+  test('signals about other apps change no verdict', () async {
+    const keys = ['isAppGenuine', 'isDeviceGenuine', 'isFromStore'];
+    const signals = {
+      'accessRisk': {
+        'appsDetected': ['UNKNOWN_CONTROLLING', 'UNKNOWN_CAPTURING'],
+      },
+      'playProtect': 'HIGH_RISK',
+    };
+    for (final verdict in <Map<String, Object?>>[
+      {for (final key in keys) key: true},
+      {for (final key in keys) key: false},
+      {'isAppGenuine': true},
+      {},
+    ]) {
+      final results = <Map<SecurityThreat, ThreatStatus>>[];
+      for (final extra in [const <String, Object?>{}, signals]) {
+        configure((_) => ServerVerdict.fromJson({...verdict, ...extra}));
+        results.add(await handler.checkAllThreats());
+      }
+      expect(results.last, results.first);
+      for (final threat in _covered) {
+        expect(
+          results.last[threat]!.fallbackReason,
+          results.first[threat]!.fallbackReason,
+        );
+      }
+    }
+    expect(proofs, hasLength(8));
   });
 }

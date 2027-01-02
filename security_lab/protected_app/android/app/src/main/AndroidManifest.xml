@@ -1,0 +1,76 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- No protectionLevel, so it is normal and every app gets it. insecureSettings must say so. -->
+    <permission android:name="com.appsecurity.lab.protected.permission.NORMAL" />
+    <permission
+        android:name="com.appsecurity.lab.protected.permission.SIGNATURE"
+        android:protectionLevel="signature" />
+
+    <application
+        android:name=".LabApp"
+        android:allowBackup="false"
+        android:label="Security lab: protected"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <meta-data android:name="flutterEmbedding" android:value="2" />
+
+        <!-- Follows doc/android_ipc_security.md. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode">
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="ashlab" android:host="orders" />
+            </intent-filter>
+        </activity>
+
+        <!-- Without any native check, to compare. -->
+        <activity android:name=".PlainActivity" android:exported="true">
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+        </activity>
+        <!-- The other fix, of doc/deep_link_security.md. -->
+        <activity android:name=".NoRouteActivity" android:exported="true">
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+        </activity>
+
+        <activity android:name=".OrderActivity" android:exported="true" />
+        <activity android:name=".ShareActivity" android:exported="true" />
+        <activity android:name=".ForwardActivity" android:exported="true" />
+        <activity android:name=".InternalActivity" android:exported="false" />
+        <!-- The runner starts it with adb. -->
+        <activity android:name=".SelfActivity" android:exported="true" />
+
+        <service android:name=".PriceService" android:exported="true" />
+        <provider
+            android:name=".PriceProvider"
+            android:authorities="com.appsecurity.lab.protected.prices"
+            android:exported="true" />
+        <provider
+            android:name=".FilesProvider"
+            android:authorities="com.appsecurity.lab.protected.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <!-- Mistakes that insecureSettings must find. Both classes do nothing. -->
+        <service
+            android:name=".TypoService"
+            android:exported="true"
+            android:permission="com.appsecurity.lab.protected.permission.TYPO" />
+        <provider
+            android:name=".PathProvider"
+            android:authorities="com.appsecurity.lab.protected.paths"
+            android:exported="true"
+            android:permission="com.appsecurity.lab.protected.permission.SIGNATURE">
+            <path-permission
+                android:pathPrefix="/open"
+                android:readPermission="com.appsecurity.lab.protected.permission.NORMAL" />
+        </provider>
+    </application>
+</manifest>

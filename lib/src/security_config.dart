@@ -1,12 +1,16 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
+import 'malware_scan.dart';
 import 'security_mode.dart';
 import 'security_threat.dart';
 import 'server_verification.dart';
 
 /// What your app should look like, for the checks that compare.
 ///
-/// Everything is optional. A check without its values is `unknown`.
+/// Everything is optional. A check without its values is `unknown`. Later changes of
+/// the lists that you pass have no effect.
 class SecurityConfig {
   /// Throws an [ArgumentError] if a certificate hash, also one of a trusted app,
   /// a boot key, [iosTeamId], [minimumIosVersion] or [recheckInterval] is not
@@ -14,23 +18,31 @@ class SecurityConfig {
   SecurityConfig({
     this.mode = SecurityMode.production,
     this.androidPackageName,
-    this.androidCertificateHashes = const [],
-    this.androidStores = const [],
-    this.iosBundleIds = const [],
+    List<String> androidCertificateHashes = const [],
+    List<String> androidStores = const [],
+    List<String> iosBundleIds = const [],
     this.iosTeamId,
     this.trustedTime,
     this.serverVerification,
-    this.threats,
+    Set<SecurityThreat>? threats,
+    this.malwareRules,
     this.recheckInterval = const Duration(seconds: 30),
-    this.trustedAccessibilityApps = const [],
-    this.trustedKeyboards = const [],
-    this.acceptedSettings = const [],
+    List<String> trustedAccessibilityApps = const [],
+    List<String> trustedKeyboards = const [],
+    List<String> acceptedSettings = const [],
     this.minimumAndroidSdk,
     this.minimumAndroidSecurityPatch,
     this.minimumIosVersion,
-    this.trustedAndroidBootKeys = const [],
+    List<String> trustedAndroidBootKeys = const [],
     this.acceptCustomAndroidSystem = false,
-  }) {
+  }) : androidCertificateHashes = List.unmodifiable(androidCertificateHashes),
+       androidStores = List.unmodifiable(androidStores),
+       iosBundleIds = List.unmodifiable(iosBundleIds),
+       threats = threats == null ? null : Set.unmodifiable(threats),
+       trustedAccessibilityApps = List.unmodifiable(trustedAccessibilityApps),
+       trustedKeyboards = List.unmodifiable(trustedKeyboards),
+       acceptedSettings = List.unmodifiable(acceptedSettings),
+       trustedAndroidBootKeys = List.unmodifiable(trustedAndroidBootKeys) {
     for (final hash in androidCertificateHashes) {
       if (!_isSha256(hash)) {
         throw ArgumentError.value(
@@ -119,6 +131,12 @@ class SecurityConfig {
   /// check you ask for.
   final Set<SecurityThreat>? threats;
 
+  /// Scans the installed apps once each time that monitoring starts, and gives what
+  /// it finds to `SecurityCallbacks.onMalwareDetected`. Android only, and off by
+  /// default: it takes longer than the checks and needs entries in your manifest,
+  /// see `doc/malware_scan.md`.
+  final MalwareRules? malwareRules;
+
   /// How often to check again while the app is open and someone listens. By
   /// default every 30 seconds. With null, the checks run again only when the app
   /// returns from the background.
@@ -173,6 +191,62 @@ class SecurityConfig {
   ///
   /// Such systems often allow root, so leave it off unless your users need them.
   final bool acceptCustomAndroidSystem;
+
+  /// Mistakes that are allowed but surely not wanted, in words for developers. Empty
+  /// if there are none. Debug builds print them.
+  List<String> get problems => [
+    ...mistakes,
+    for (final threat in threats ?? const <SecurityThreat>{})
+      if (missingFor(threat) case final missing?)
+        if (!threat.byServer ||
+            !(serverVerification?.isOnThisPlatform ?? false))
+          '${threat.name} needs $missing',
+  ];
+
+  /// [problems] without the values that are missing. The check itself tells about
+  /// those when it runs.
+  @internal
+  List<String> get mistakes => [
+    if (kReleaseMode && mode == SecurityMode.testing)
+      'This release build is in testing mode, so SecurityGate never locks',
+    if (androidPackageName?.trim().isEmpty ?? false)
+      'androidPackageName is empty',
+    for (final (name, values) in [
+      ('androidStores', androidStores),
+      ('iosBundleIds', iosBundleIds),
+      ('trustedAccessibilityApps', trustedAccessibilityApps),
+      ('trustedKeyboards', trustedKeyboards),
+      ('acceptedSettings', acceptedSettings),
+    ])
+      if (values.any((value) => value.trim().isEmpty))
+        '$name has an empty text',
+    if (minimumAndroidSdk case final sdk? when sdk < 30)
+      'minimumAndroidSdk is $sdk, but this package needs 30 already',
+    if (threats?.isEmpty ?? false) 'threats is empty, so no check runs',
+  ];
+
+  /// The values that [threat] needs on this platform and does not have.
+  @internal
+  String? missingFor(SecurityThreat threat) {
+    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+    return switch (threat) {
+      SecurityThreat.appIntegrity when isAndroid =>
+        androidPackageName == null && androidCertificateHashes.isEmpty
+            ? 'androidPackageName and androidCertificateHashes'
+            : null,
+      SecurityThreat.appIntegrity =>
+        iosBundleIds.isEmpty && iosTeamId == null
+            ? 'iosBundleIds and iosTeamId'
+            : null,
+      SecurityThreat.outdatedSystem when isAndroid =>
+        minimumAndroidSdk == null && minimumAndroidSecurityPatch == null
+            ? 'minimumAndroidSdk or minimumAndroidSecurityPatch'
+            : null,
+      SecurityThreat.outdatedSystem =>
+        minimumIosVersion == null ? 'minimumIosVersion' : null,
+      _ => null,
+    };
+  }
 
   /// What the native side needs.
   Map<String, Object?> toMap() => {

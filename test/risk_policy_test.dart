@@ -79,6 +79,40 @@ void main() {
     }
   });
 
+  test('one change in memory counts once', () {
+    const memory = SecurityThreat.memoryTampering;
+    const policy = RiskPolicy(
+      detected: {_hooks: RiskOutcome.verify, memory: RiskOutcome.deny},
+    );
+    RiskAssessment evaluate(List<String> hooks, List<String> changes) =>
+        policy.evaluate({_hooks: _found(hooks), memory: _found(changes)});
+
+    final same = evaluate(
+      ['library:frida', 'code:libc.so'],
+      ['code:libc.so', 'writableCode:libc.so', 'unchecked:noMemoryMap'],
+    );
+    expect(same.evidence.single.threats, {_hooks, memory});
+    expect(same.evidence.single.category, RiskCategory.runtime);
+    expect(same.evidence.single.confidence, RiskConfidence.moderate);
+    expect(same.evidence.single.signs, {
+      'hooks.library',
+      'hooks.code',
+      'memoryTampering.code',
+      'memoryTampering.writableCode',
+      'memoryTampering.unchecked',
+    });
+    expect(same.outcome, RiskOutcome.deny);
+
+    // Two different causes.
+    final other = evaluate(['port:27042'], ['hidden:liba.so']);
+    expect(other.evidence.map((e) => e.threats), [
+      {_hooks},
+      {memory},
+    ]);
+    expect(other.evidence.first.confidence, RiskConfidence.weak);
+    expect(other.outcome, RiskOutcome.deny);
+  });
+
   test('a device that the server refused counts once', () {
     final assessment = const RiskPolicy(detected: {_root: RiskOutcome.verify})
         .evaluate({
@@ -189,5 +223,103 @@ void main() {
       }).evidence;
       expect(evidence.single.signs, {'root.$kind'});
     }
+  });
+
+  group('required evidence', () {
+    final now = DateTime(2027, 1, 1, 12);
+    const root = SecurityThreat.root;
+    const fine = ThreatStatus(ThreatState.notDetected);
+    const policy = RiskPolicy(
+      required: {root},
+      missing: RiskOutcome.deny,
+      fallback: RiskOutcome.allow,
+    );
+
+    test('is missing without a clear answer', () {
+      expect(policy.evaluate(const {root: fine}).outcome, RiskOutcome.allow);
+      for (final results in const <Map<SecurityThreat, ThreatStatus>>[
+        {},
+        {SecurityThreat.hooks: fine},
+        {root: ThreatStatus(ThreatState.unknown)},
+        {
+          root: ThreatStatus(ThreatState.unknown, details: ['notSupported']),
+        },
+        {
+          root: ThreatStatus(
+            ThreatState.notDetected,
+            source: ThreatSource.fallback,
+          ),
+        },
+      ]) {
+        final risk = policy.evaluate(results);
+        expect(risk.missing, {root}, reason: '$results');
+        expect(risk.outcome, RiskOutcome.deny);
+        expect(const RiskPolicy().evaluate(results).missing, isEmpty);
+      }
+      // It was found, which is an answer with an outcome of its own.
+      final found = policy.evaluate(const {
+        root: ThreatStatus(ThreatState.detected),
+      });
+      expect(found.missing, isEmpty);
+      expect(found.outcome, RiskOutcome.monitor);
+    });
+
+    test('can never be allowed away', () {
+      const lax = RiskPolicy(required: {root}, missing: RiskOutcome.allow);
+      expect(lax.evaluate(const {}).outcome, RiskOutcome.monitor);
+    });
+
+    test('can have to come from the server', () {
+      const strict = RiskPolicy(requiredFromServer: {root});
+      expect(strict.evaluate(const {root: fine}).missing, {root});
+      expect(
+        strict.evaluate(const {
+          root: ThreatStatus(
+            ThreatState.notDetected,
+            source: ThreatSource.server,
+          ),
+        }).outcome,
+        RiskOutcome.allow,
+      );
+    });
+
+    test('can be too old, each by its own limit', () {
+      ThreatStatus before(Duration age) =>
+          ThreatStatus(ThreatState.notDetected, checkedAt: now.subtract(age));
+      const limited = RiskPolicy(
+        required: {root},
+        maxAgeOf: {
+          root: Duration(minutes: 1),
+          SecurityThreat.hooks: Duration(minutes: 10),
+          SecurityThreat.vpn: Duration(minutes: 1),
+        },
+      );
+      RiskAssessment of(ThreatStatus status) => limited.evaluate({
+        root: status,
+        SecurityThreat.hooks: before(const Duration(minutes: 5)),
+      }, now: now);
+
+      final young = of(before(const Duration(seconds: 30)));
+      expect(young.stale, isEmpty);
+      expect(young.outcome, RiskOutcome.allow);
+      for (final status in [
+        before(const Duration(minutes: 2)),
+        // The clock was moved back.
+        before(const Duration(minutes: -1)),
+        fine,
+      ]) {
+        final old = of(status);
+        expect(old.stale, {root});
+        expect(old.missing, {root});
+        expect(old.outcome, RiskOutcome.verify);
+      }
+      // Not required, so it only has to be checked again.
+      final hooks = limited.evaluate({
+        root: before(Duration.zero),
+        SecurityThreat.hooks: before(const Duration(hours: 1)),
+      }, now: now);
+      expect(hooks.missing, isEmpty);
+      expect(hooks.outcome, RiskOutcome.retry);
+    });
   });
 }

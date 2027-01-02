@@ -67,6 +67,7 @@ void main() {
         SecurityThreat.insecureSettings,
         SecurityThreat.trafficInterception,
         SecurityThreat.untrustedKeyboard,
+        SecurityThreat.memoryTampering,
       };
       expect(standard.keys.toSet().intersection(optional), isEmpty);
       expect({

@@ -2,10 +2,14 @@
 //
 //   dart tool/check_release.dart --certificate <SHA-256> -- <flutter build options>
 //
+// `--package <name>` also compares the package name. It looks for the native library
+// of this package too: without it, several checks are only `unknown`.
+//
 // With `--apk <file>` it checks an APK that is already built. What its
 // SECURITY_MODE was cannot be seen in there, so use it only as an extra check.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 /// What is wrong with the options for `flutter build`.
 ///
@@ -54,11 +58,13 @@ String? _modeIn(String file) {
 }
 
 /// What is wrong with an APK, from the answers of `apksigner verify --print-certs`
-/// and `aapt2 dump badging`.
+/// and `aapt2 dump badging`, and from the names of its [files].
 List<String> apkProblems({
   required String signers,
   required String badging,
   required String certificate,
+  required List<String> files,
+  String? package,
 }) {
   final found = {
     for (final match in RegExp(
@@ -66,14 +72,64 @@ List<String> apkProblems({
     ).allMatches(signers))
       match.group(1)!.toLowerCase(),
   };
+  final name = RegExp("package: name='([^']*)'").firstMatch(badging)?.group(1);
+  final libraries = {
+    for (final file in files)
+      if (RegExp(r'^lib/([^/]+)/([^/]+\.so)$').firstMatch(file)
+          case final match?)
+        (match.group(1)!, match.group(2)!),
+  };
+  final abis = {for (final (abi, _) in libraries) abi};
   return [
     if (found.isEmpty) 'It is not signed',
     if (signers.contains('CN=Android Debug')) 'It is signed with a debug key',
     if (found.any((each) => each != normalized(certificate)))
       'It is signed with another certificate',
-    if (!badging.contains('package: name=')) 'Its manifest cannot be read',
+    if (name == null)
+      'Its manifest cannot be read'
+    else if (package != null && name != package)
+      'Its package name is $name',
+    if (abis.isEmpty) 'It has no native libraries',
+    for (final abi in abis)
+      for (final library in _requiredLibraries)
+        if (!libraries.contains((abi, library))) 'It has no $library for $abi',
     if (badging.contains('application-debuggable')) 'It is debuggable',
   ];
+}
+
+/// The checks in C++, and the engine and code of Flutter.
+const _requiredLibraries = [
+  'libapp_security_handler.so',
+  'libflutter.so',
+  'libapp.so',
+];
+
+/// The names of the files in an APK, which is a ZIP. Empty if it cannot be read.
+List<String> filesIn(Uint8List apk) {
+  final data = ByteData.sublistView(apk);
+  int at(int offset, int size) => size == 2
+      ? data.getUint16(offset, Endian.little)
+      : data.getUint32(offset, Endian.little);
+  // The end of the list of files, before a comment of at most 65535 bytes.
+  for (var end = apk.length - 22; end >= 0; end--) {
+    if (at(end, 4) != 0x06054b50) continue;
+    final names = <String>[];
+    var entry = at(end + 16, 4);
+    for (var left = at(end + 10, 2); left > 0; left--) {
+      if (entry + 46 > end || at(entry, 4) != 0x02014b50) return const [];
+      final length = at(entry + 28, 2);
+      if (entry + 46 + length > end) return const [];
+      names.add(
+        utf8.decode(
+          apk.sublist(entry + 46, entry + 46 + length),
+          allowMalformed: true,
+        ),
+      );
+      entry += 46 + length + at(entry + 30, 2) + at(entry + 32, 2);
+    }
+    return names;
+  }
+  return const [];
 }
 
 /// As `keytool` and the Play Console write it, or without the colons.
@@ -108,6 +164,8 @@ Future<void> main(List<String> arguments) async {
       signers: _run('apksigner', ['verify', '--print-certs', apk.path]),
       badging: _run('aapt2', ['dump', 'badging', apk.path]),
       certificate: certificate,
+      files: filesIn(apk.readAsBytesSync()),
+      package: valueOf('--package'),
     );
     if (found.isNotEmpty) {
       _fail([for (final each in found) '${apk.path}: $each']);

@@ -7,8 +7,8 @@
 [![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen)](CONTRIBUTING.md)
 
 Runtime security for Flutter apps on Android and iOS. It finds rooted and jailbroken devices,
-hooking tools, debuggers, changed apps and 25 other risks, protects sensitive screens, and pins
-your server's key. **Every feature is optional: nothing runs until you use it.**
+hooking tools, debuggers, changed apps and 26 other risks, protects sensitive screens, checks
+links and requests from other apps, and pins your server's key. **Every feature is optional: nothing runs until you use it.**
 
 [Documentation](doc/README.md) · [Example](example/README.md) ·
 [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
@@ -23,14 +23,18 @@ your server's key. **Every feature is optional: nothing runs until you use it.**
 
 | | What you get | Read |
 |---|---|---|
+| **Callbacks** | One call to start, and a function for each threat | [Start with callbacks](doc/callbacks.md) |
 | **Device** | Root, jailbreak, emulator, unlocked bootloader, missing screen lock, old system | [Checks](doc/checks.md) |
 | **App** | Frida and other hooks, debugger, changed signature, unofficial store, cloned app, unsafe settings | [Checks](doc/checks.md) |
 | **Surroundings** | VPN, proxy, added certificates, open Wi-Fi, fake location, wrong clock, calls, unknown keyboards and accessibility services | [Checks](doc/checks.md) |
 | **Screen** | Block screenshots, recordings, overlays and other keyboards, and cover the app switcher | [Screen protection](doc/screen_protection.md) |
 | **Connection** | Pin your server's key, or the authorities of your CDN | [Certificate pinning](doc/certificate_pinning.md) |
 | **Server** | Send results to your server, let it decide with Play Integrity and App Attest, or prove one request | [Server](doc/server.md) |
-| **Decision** | Hide the app until the first checks finish, and turn many results into one outcome | [Getting started](doc/getting_started.md#wait-for-the-first-checks), [Risk policy](doc/checks.md#one-decision-from-many-results) |
-| **Other apps** | Scan for dangerous apps with your own rules, on Android | [Malware scan](doc/malware_scan.md) |
+| **Decision** | Hide the app until the first checks finish, verify again while it is open, and turn many results into one outcome | [Getting started](doc/getting_started.md#wait-for-the-first-checks), [Risk policy](doc/checks.md#one-decision-from-many-results) |
+| **Memory** | Find changes to the app's own code while it runs | [Memory integrity](doc/memory_integrity.md) |
+| **Other apps** | Scan for dangerous apps with your own rules, or hear about remote control and screen capture from your server. Android | [Malware scan](doc/malware_scan.md), [App access risk](doc/app_access_risk.md) |
+| **Requests** | Rules for links, web pages and their messages, and for what other apps send to your native code | [Deep links](doc/deep_link_security.md), [Web views](doc/webview_security.md), [Android](doc/android_ipc_security.md), [iOS](doc/ios_platform_security.md) |
+| **Before a release** | One command that looks for unsafe settings of your app | [Security audit](doc/application_security_audit.md) |
 
 Not every check exists on both platforms. The [overview](doc/checks.md#overview) shows which.
 
@@ -50,7 +54,7 @@ dependencies:
   app_security_handler:
     git:
       url: https://github.com/gen2-eslam/app_security_handler.git
-      ref: 1.10.0
+      ref: main # Or a commit, so that it cannot change under you
 ```
 
 [Getting started](doc/getting_started.md) has the setup of each platform and where to find the
@@ -63,18 +67,42 @@ This is enough for most apps:
 ```dart
 import 'package:app_security_handler/app_security_handler.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // 1. Before everything else: describe your app.
-  AppSecurityHandler.instance.configure(SecurityConfig(
-    mode: SecurityMode.fromBuild, // Open while you develop, see "Builds for testers"
-    androidPackageName: 'com.example.app',
-    androidCertificateHashes: ['<base64 SHA-256 of the signing certificate>'],
-    iosBundleIds: ['com.example.app'],
-    iosTeamId: 'A1B2C3D4E5',
-  ));
-  runApp(MaterialApp(
-    // 2. Close the app on a dangerous device.
+  await AppSecurityHandler.instance.initialize(
+    // 1. Describe your app.
+    config: SecurityConfig(
+      mode: SecurityMode.fromBuild, // Open while you develop, see "Builds for testers"
+      androidPackageName: 'com.example.app',
+      androidCertificateHashes: ['<base64 SHA-256 of the signing certificate>'],
+      iosBundleIds: ['com.example.app'],
+      iosTeamId: 'A1B2C3D4E5',
+    ),
+    // 2. Say what to do when something is found. Every check has its callback.
+    callbacks: SecurityCallbacks(
+      onRootDetected: (event) => report('root'),
+      onJailbreakDetected: (event) => report('jailbreak'),
+      onHookDetected: (event) => report('hook'),
+      onMemoryTamperingDetected: (event) => report('changed memory'),
+      onUnknown: (event) => report('no answer: ${event.threat.name}'),
+      onInitialChecksCompleted: (summary) => print(summary),
+    ),
+  );
+  runApp(const MyApp());
+}
+```
+
+`initialize` completes when the checks have started, not when they are done. All callbacks and
+their order are in [Start with callbacks](doc/callbacks.md).
+
+To close the app on a dangerous device, and to protect a sensitive page:
+
+```dart
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
     builder: (context, child) => SecurityGate(
       lockOn: const {
         SecurityThreat.root,
@@ -85,10 +113,10 @@ void main() {
       child: child!,
     ),
     home: const HomePage(),
-  ));
+  );
 }
 
-// 3. Protect the screen while a sensitive page is open.
+// Around a page with passwords, cards or private data.
 const SensitivePage(child: PaymentPage());
 ```
 
@@ -120,6 +148,24 @@ final client = AppSecurityHandler.pinnedHttpClient(
 await security.copySensitive(password, clearAfter: const Duration(seconds: 30));
 ```
 
+Links come from anyone, so check them before you use them. The package does not see them by itself:
+
+```dart
+final links = DeepLinkPolicy(
+  schemes: {'https'},
+  hosts: {'example.com'},
+  paths: {'/account', '/orders/:id'},
+);
+
+if (security.validateDeepLinkText(link, policy: links).isAllowed) open(link);
+```
+
+Look for unsafe settings of your app before a release:
+
+```bash
+dart run app_security_handler:audit
+```
+
 `unknown` means that a check could not run, so do not treat it as safe.
 
 **Give testers their own build.** A release build can lock them out, because they use emulators
@@ -130,16 +176,17 @@ and rooted phones. With `mode: SecurityMode.fromBuild`, build theirs with
 ## A complete example
 
 [example/lib/secure_app.dart](example/lib/secure_app.dart) is a small payment app that uses
-the package from start to end. It shows an order that works for most apps:
+the package from start to end. [example/lib/main.dart](example/lib/main.dart) is the smallest
+setup. The payment app shows an order that works for most apps:
 
 | Step | What | Why |
 |---|---|---|
-| 1 | `configure` before anything else | The checks need to know your app |
-| 2 | `onSecurityEvent` and `startReporting` | Your pages and your server see what was found |
-| 3 | `SecurityGate` for root, hooks and a changed app | Close the app only for what honest users almost never have |
+| 1 | `initialize` before anything else | The checks need to know your app |
+| 2 | `SecurityCallbacks` and `startReporting` | Your pages and your server see what was found |
+| 3 | `SecurityGate` with `verification` for root, hooks and a changed app | Close the app only for what honest users almost never have |
 | 4 | A warning for a proxy, an unknown keyboard or a call | Honest users have these too |
 | 5 | `SensitivePage` around sensitive pages only | Its protections get in the way of normal use |
-| 6 | `checkThreat` again before a payment | An earlier result can be old |
+| 6 | `checkThreat` and `RiskPolicy` before a payment | An earlier result can be old |
 | 7 | `pinnedHttpClient` for every request | Stops the interception that step 4 only reports |
 
 Sign-in, the storage of the token and the checks on the server are marked with `TODO`: they
@@ -153,6 +200,7 @@ are [your app's part](doc/app_security_guide.md).
   [server verification](doc/server_verification.md).
 - Honest users can be `detected` too. Test your release build on real devices, and start by
   only logging the results before you lock anyone out.
+- Links, web views and requests from other apps are only checked if your app passes them to a policy.
 - Some iOS checks have not been tested on a real device with a jailbreak.
 
 Read [all limits](doc/limits.md) before you block users.

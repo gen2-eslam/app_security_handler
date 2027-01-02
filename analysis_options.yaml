@@ -3,6 +3,8 @@ include: package:flutter_lints/flutter.yaml
 analyzer:
   exclude:
     - build/**
+    # It has packages of its own. CI checks it there.
+    - security_lab/protected_app/**
     - android/**
     - ios/**
     - web/**

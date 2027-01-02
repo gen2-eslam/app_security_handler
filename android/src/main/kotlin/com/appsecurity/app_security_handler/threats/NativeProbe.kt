@@ -32,13 +32,28 @@ internal class NativeProbe private constructor() : DeviceProbe() {
 
     override fun property(name: String): String = nativeProperty(name)?.decodeToString().orEmpty()
 
-    override fun checkCode(): CodeCheck? =
-        nativeModifiedCode()?.toLines()?.partition { !it.startsWith("?") }
-            ?.let { (modified, unchecked) -> CodeCheck(modified, unchecked.map { it.drop(1) }) }
+    private val recentCode =
+        Recent {
+            nativeModifiedCode()?.toLines()?.partition { !it.startsWith("?") }
+                ?.let { (modified, unchecked) -> CodeCheck(modified, unchecked.map { it.drop(1) }) }
+        }
+
+    private val recentFunctions = Recent(scan = ::findChangedFunctions)
+
+    override fun checkCode(): CodeCheck? = recentCode.get()
 
     override fun hasLibraryInMemory(): Boolean = nativeHasLibraryInMemory()
 
-    override fun changedFunctions(): List<String> {
+    override fun changedFunctions(): List<String> = recentFunctions.get()
+
+    override fun memoryChanges(): List<String>? {
+        val changes = nativeMemoryChanges()?.toLines() ?: return null
+        val own = ownMethods().filter { Modifier.isNative(it.modifiers) }.toTypedArray()
+        val isReplaced = nativeHasOtherTargets(own, Math::class.java.declaredMethods)
+        return if (isReplaced) changes + "method:app_security_handler" else changes
+    }
+
+    private fun findChangedFunctions(): List<String> {
         val own = ownMethods()
         val methods = own + watchedMethods()
         val samples = Math::class.java.declaredMethods
@@ -94,6 +109,13 @@ internal class NativeProbe private constructor() : DeviceProbe() {
 
     private external fun nativeChangedTables(): ByteArray?
 
+    private external fun nativeMemoryChanges(): ByteArray?
+
+    private external fun nativeHasOtherTargets(
+        methods: Array<Method>,
+        samples: Array<Method>,
+    ): Boolean
+
     private external fun nativeChangedMethods(
         methods: Array<Method>,
         samples: Array<Method>,
@@ -147,7 +169,8 @@ internal class NativeProbe private constructor() : DeviceProbe() {
         fun ownMethods(): List<Method> =
             listOf(
                 NativeProbe::class, ThreatChecks::class, ThreatChannel::class,
-                DetectionResult::class, Sources::class, HookDetector::class, RootDetector::class,
+                DetectionResult::class, Sources::class, HookDetector::class, MemoryDetector::class,
+                Recent::class, RootDetector::class,
                 DebuggerDetector::class, EmulatorDetector::class, AppIntegrityDetector::class,
             ).flatMap { type ->
                 try {

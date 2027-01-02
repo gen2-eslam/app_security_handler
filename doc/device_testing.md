@@ -46,7 +46,7 @@ Always build in release mode with obfuscated names. A debug build always shows `
 `obfuscationIssues`.
 
 ```bash
-cd example && flutter build apk --release --obfuscate --split-debug-info=build/symbols --build-name=1.0.0 --build-number=1
+cd example && flutter build apk --release -t lib/all_checks.dart --obfuscate --split-debug-info=build/symbols --build-name=1.0.0 --build-number=1
 ```
 
 For `appIntegrity` to work on Android, add `--dart-define=ANDROID_CERT_HASHES=<hash>` to the build
@@ -60,7 +60,7 @@ keytool -exportcert -alias androiddebugkey -keystore ~/.android/debug.keystore -
 For the Google Play version, use the hash of Play App Signing from the Play Console, as in
 [getting_started.md](getting_started.md#where-to-find-the-values).
 
-On iOS, the bundle ID and the team ID are in `example/lib/main.dart`, the same as in the Xcode
+On iOS, the bundle ID and the team ID are in `example/lib/all_checks.dart`, the same as in the Xcode
 project. If you change the team, add `--dart-define=IOS_TEAM_ID=<team>`. If you change the bundle ID
 or the package name, change it there too, or you will see `appIntegrity: detected`.
 
@@ -90,6 +90,7 @@ On each device:
 |---|---|---|
 | `root` | `notDetected` and not `noMounts` | `notDetected` and not `noMounts` |
 | `hooks` | `notDetected` | `notDetected` |
+| `memoryTampering` | `notDetected` | `notDetected` |
 | `debugger` | `notDetected` | `notDetected` |
 | `emulator` | `notDetected` | `notDetected` |
 | `secureHardwareMissing` | `notDetected` | `notDetected` |
@@ -107,7 +108,7 @@ On each device:
 
 On Android 17, `adb` answers `unknown` instead of `notDetected`.
 
-**A false alarm that stops the release:** any `detected` for `root`, `hooks`, `debugger`,
+**A false alarm that stops the release:** any `detected` for `root`, `hooks`, `memoryTampering`, `debugger`,
 `emulator` or `appIntegrity` on an honest device.
 
 ## 4. TestFlight
@@ -121,7 +122,7 @@ and encryption.
 2. Build the file:
 
    ```bash
-   cd example && flutter build ipa --release --obfuscate --split-debug-info=build/symbols --build-name=1.0.0 --build-number=1
+   cd example && flutter build ipa --release -t lib/all_checks.dart --obfuscate --split-debug-info=build/symbols --build-name=1.0.0 --build-number=1
    ```
 
 3. Upload `example/build/ios/ipa/*.ipa` with Apple's Transporter app. Raise `build-number` for each
@@ -155,7 +156,7 @@ blocking anyone.
 1. Build the file:
 
    ```bash
-   cd example && flutter build appbundle --release --obfuscate --split-debug-info=build/symbols --build-name=1.0.0 --build-number=1
+   cd example && flutter build appbundle --release -t lib/all_checks.dart --obfuscate --split-debug-info=build/symbols --build-name=1.0.0 --build-number=1
    ```
 
 2. Upload it to Internal testing in the Play Console, and install it from Google Play on an honest
@@ -207,6 +208,29 @@ This runs the real native code of every check once and fails if one crashes or g
 ```bash
 flutter test integration_test
 ```
+
+### The native code alone
+
+These tests need no app. The first runs on a computer, with made-up lists of memory:
+
+```bash
+clang++ -std=c++17 -fsanitize=address,undefined -I android/src/main/cpp android/src/test/cpp/memory_map_test.cpp -o /tmp/memory_map_test && /tmp/memory_map_test
+```
+
+The second runs the real memory checks on a device, in a process of its own, and changes only the memory
+of that process. `NDK` is the folder with `aarch64-linux-android30-clang++`:
+
+```bash
+FLAGS="-std=c++17 -fno-exceptions -fno-rtti -static-libstdc++ -Wl,-z,relro,-z,now"
+$NDK/aarch64-linux-android30-clang++ $FLAGS android/src/test/cpp/native_probe_device_test.cpp -o /tmp/memory_test -llog
+$NDK/aarch64-linux-android30-clang++ $FLAGS -shared -fPIC -fvisibility=hidden android/src/main/cpp/native_probe.cpp -o /tmp/libapp_security_handler.so -llog
+adb shell mkdir /data/local/tmp/memory_test
+adb push /tmp/memory_test /tmp/libapp_security_handler.so /data/local/tmp/memory_test/
+adb shell 'cd /data/local/tmp/memory_test && ./memory_test ./libapp_security_handler.so'
+adb shell rm -r /data/local/tmp/memory_test
+```
+
+Every line ends with `ok`, and the last one is `passed`.
 
 ## 7. Compromised devices
 

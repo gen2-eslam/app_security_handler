@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'access_risk.dart';
+import 'security_threat.dart';
+
 /// Lets your server judge the app and the device, with Play Integrity on
 /// Android and App Attest on iOS.
 ///
@@ -12,7 +15,8 @@ import 'package:flutter/foundation.dart';
 ///
 /// See `doc/server_verification.md` for what the server has to do.
 class ServerVerification {
-  /// Throws an [ArgumentError] if neither platform is turned on.
+  /// Throws an [ArgumentError] if neither platform is turned on, a time is not
+  /// valid, or [decides] has a threat that no server verdict is about.
   ServerVerification({
     required this.challenge,
     required this.verify,
@@ -21,8 +25,23 @@ class ServerVerification {
     this.iosAppAttest = false,
     this.timeout = const Duration(seconds: 15),
     this.reuseFor = const Duration(minutes: 10),
+    Set<SecurityThreat>? decides,
     this.onFailure,
-  }) {
+  }) : _decides = decides == null ? null : Set.unmodifiable(decides) {
+    if (timeout <= Duration.zero) {
+      throw ArgumentError.value(timeout, 'timeout', 'must be positive');
+    }
+    if (reuseFor.isNegative) {
+      throw ArgumentError.value(reuseFor, 'reuseFor', 'must not be negative');
+    }
+    if (decides != null && decides.any((threat) => !threat.byServer)) {
+      throw ArgumentError.value(
+        decides,
+        'decides',
+        'can only have appIntegrity, unofficialStore, root, bootloader and '
+            'emulator',
+      );
+    }
     if (androidCloudProjectNumber == null && !iosAppAttest) {
       throw ArgumentError('Set androidCloudProjectNumber or iosAppAttest');
     }
@@ -62,6 +81,27 @@ class ServerVerification {
   /// save Google's daily quota. `checkThreat` always asks the server.
   final Duration reuseFor;
 
+  final Set<SecurityThreat>? _decides;
+
+  /// The threats that your server always judges. If a verdict leaves one of them
+  /// out, the result of the device is a [ThreatSource.fallback], as without a
+  /// network. By default all five on Android, and `appIntegrity` on iOS, where App
+  /// Attest says nothing about the others.
+  ///
+  /// Leave out what your server does not judge on purpose. The device then decides
+  /// it, as [ThreatSource.local].
+  Set<SecurityThreat> get decides =>
+      _decides ??
+      (defaultTargetPlatform == TargetPlatform.iOS
+          ? const {SecurityThreat.appIntegrity}
+          : const {
+              SecurityThreat.appIntegrity,
+              SecurityThreat.unofficialStore,
+              SecurityThreat.root,
+              SecurityThreat.bootloader,
+              SecurityThreat.emulator,
+            });
+
   /// Called when the local checks had to take over. Log it, or a mistake in the
   /// setup stays hidden.
   final void Function(Object error)? onFailure;
@@ -74,7 +114,8 @@ class ServerVerification {
 }
 
 /// What your server found. Null means that it does not know, so the local check
-/// decides. If it knows nothing at all, that is a `ThreatSource.fallback`.
+/// answers: as a [ThreatSource.fallback] if [ServerVerification.decides] has the
+/// threat. A false that you gave before stays until you give a true.
 @immutable
 class ServerVerdict {
   const ServerVerdict({
@@ -83,17 +124,28 @@ class ServerVerdict {
     this.isFromStore,
     this.isBootGenuine,
     this.isAppAttestKeySaved,
+    this.accessRisk,
+    this.playProtect,
   });
 
   /// Reads the names of the fields from JSON. A missing one is null.
   ///
-  /// Throws a [TypeError] if a field is not a bool.
+  /// Throws a [TypeError] if a field has the wrong type.
   factory ServerVerdict.fromJson(Map<String, Object?> json) => ServerVerdict(
     isAppGenuine: json['isAppGenuine'] as bool?,
     isDeviceGenuine: json['isDeviceGenuine'] as bool?,
     isFromStore: json['isFromStore'] as bool?,
     isBootGenuine: json['isBootGenuine'] as bool?,
     isAppAttestKeySaved: json['isAppAttestKeySaved'] as bool?,
+    accessRisk: switch (json['accessRisk']) {
+      null => null,
+      final risk => AccessRisk.fromJson(risk),
+    },
+    playProtect: switch (json['playProtect']) {
+      null => null,
+      final String state => PlayProtectState.parse(state),
+      _ => PlayProtectState.other,
+    },
   );
 
   /// Decides `appIntegrity`. On iOS, anything but true also makes the next
@@ -120,6 +172,14 @@ class ServerVerdict {
 
   /// Decides `unofficialStore`.
   final bool? isFromStore;
+
+  /// Which apps could see or control the screen. Decides no threat, and does not
+  /// count as a verdict. Null if your server does not send it.
+  final AccessRisk? accessRisk;
+
+  /// What Play Protect says. Decides no threat, and does not count as a verdict.
+  /// Null if your server does not send it.
+  final PlayProtectState? playProtect;
 }
 
 enum IntegrityProofType {

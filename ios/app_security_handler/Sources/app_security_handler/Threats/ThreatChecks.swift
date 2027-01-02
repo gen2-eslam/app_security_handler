@@ -28,9 +28,11 @@ final class ThreatChecks {
   private let queue = DispatchQueue(label: "app_security_handler.threats", qos: .userInitiated)
 
   init(detectors: [ThreatDetector]? = nil, storage: DeviceStorage = SystemDeviceStorage()) {
+    let probe = ProcessProbe().sharingScans()
     let all =
       detectors ?? [
-        JailbreakDetector(), HookDetector(), DebuggerDetector(), SimulatorDetector(),
+        JailbreakDetector(), HookDetector(probe: probe), MemoryDetector(probe: probe),
+        DebuggerDetector(), SimulatorDetector(),
         AppIntegrityDetector(), UnofficialStoreDetector(), SecureHardwareDetector(),
         DeviceBindingDetector(storage: storage), DeviceIdDetector(storage: storage),
         BiometricsDetector(storage: storage), LocationSpoofingDetector(),

@@ -1,0 +1,25 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- No permissions. It sees and contacts only this one app. -->
+    <queries>
+        <package android:name="com.appsecurity.lab.protected" />
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:label="Security lab: companion"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <!-- No icon in the launcher would hide it, so it has one. -->
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".ReceiveActivity" android:exported="true" />
+        <provider
+            android:name=".SampleProvider"
+            android:authorities="com.appsecurity.lab.companion.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>
