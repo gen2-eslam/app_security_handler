@@ -4,7 +4,7 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'app_security_handler'
-  s.version          = '1.10.0'
+  s.version          = '1.11.0'
   s.summary          = 'Runtime security checks for Flutter apps.'
   s.description      = <<-DESC
 Finds jailbroken devices, hooks and changed apps, and protects sensitive screens.

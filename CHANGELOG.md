@@ -1,3 +1,40 @@
+## 1.11.0
+
+One call to start, a callback for each threat, and stricter rules for answers that are missing.
+Nothing is removed, and apps that use 1.10.0 compile without a change. Read *Changed* if you use
+`serverVerification`.
+
+New, all optional:
+
+* `initialize` takes the configuration and `SecurityCallbacks`, and starts the checks. Every threat has
+  a callback of its own, and there are general ones for what was found, resolved, unknown or not
+  supported, and for errors. `startMonitoring`, `stopMonitoring`, `attachListener`, `detachListener`,
+  `refresh` and `phase` control it. See `doc/callbacks.md`.
+* `RiskPolicy.required`, `requiredFromServer`, `missing` and `maxAgeOf` ask for evidence. Without
+  them, a check that never ran changed nothing.
+* `GateVerification.continuous` keeps asking for the required answers while the app is open. You have to
+  choose whether the app stays open or is covered when they are lost.
+* `ServerVerification.decides` says which threats your server judges.
+* `ThreatStatus.fallbackReason` and `checkedAt` tell why the device answered, and when.
+* `SecurityConfig.malwareRules` scans once when the callbacks start, and `SecurityConfig.problems` tells
+  about values that are probably a mistake.
+* `tool/check_release.dart` also fails if a native library is missing for a processor, and compares the
+  package name with `--package`.
+* The example starts with a small app. The page with every check is now `lib/all_checks.dart`.
+
+Changed:
+
+* If your server answers but leaves out a field, the local result for it is now
+  `ThreatSource.fallback`, and not `local`. A `SecurityGate` with that threat in `required` stays
+  closed. If your server never judges it, leave it out of `decides`.
+* On iOS, `devMode` is now `unknown` with `notSupported`, as the other checks that iOS does not have.
+
+Fixed:
+
+* A bad verdict of your server was forgotten when a later answer left out that field.
+* After `configure`, a new listener could first get a result of the old configuration.
+* A list that was given to `SecurityConfig` could be changed afterwards.
+
 ## 1.10.0
 
 New features and fixes, and nothing to change in your code. Nothing new is on by default, and no
