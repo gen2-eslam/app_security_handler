@@ -19,6 +19,11 @@ Print `status.details` and look it up in [checks](checks.md#read-a-result). The 
 - `bootloader` with `expiredCertificate`: the clock of the device can be wrong.
 - The check gave no answer for 30 seconds: `timeout`.
 - `bootloader` has no `INTERNET` permission or no network: `noRevocationList`.
+- `hooks` or `debugger` with `noMemoryMap`, `noCodeCheck`, `uncheckedCode:…`, `noLibraryList`, `noThreads`,
+  `noOpenFiles` or `noStatus`: the system did not let the app look at itself. An honest device should not do that, so
+  please report it with the model and the version.
+- `root`, `debugger`, `emulator` or `appIntegrity` with `noNativeCode`: Android could not load the library
+  `libapp_security_handler.so`. Look for it in `lib/` of your APK, for each ABI that you ship.
 - `screenshot`, `screenRecording` and `ongoingCall` only work with streams: `onlyEvents`.
 
 ## My own app is reported
@@ -29,6 +34,9 @@ Print `status.details` and look it up in [checks](checks.md#read-a-result). The 
 | `emulator`, `secureHardwareMissing` | An emulator |
 | `unofficialStore` | The app was installed from the computer and not from the store |
 | `appIntegrity` with `certificate:` | The hash is not the one of the key that signed this build. A debug build has the debug key, and Google Play has its own |
+| `root` with `build:test-keys` or `property:ro.debuggable` | A custom system. See `acceptCustomAndroidSystem` in [checks](checks.md#root) |
+| `bootloader` with `selfSignedSystem` | Another system, such as GrapheneOS. See `trustedAndroidBootKeys` in [checks](checks.md#bootloader) |
+| `debugger` with `native` in a release build on Android | A security SDK in your app that attaches to itself |
 | `insecureSettings` with `backup` | Android backs up apps by default. Set `android:allowBackup="false"` |
 | `hooks` with `code:`, `table:` or `method:` | An SDK in your app that changes system code. Compare with the [example app](../example/README.md) |
 
@@ -38,6 +46,21 @@ Print `status.details` and look it up in [checks](checks.md#read-a-result). The 
   try the lock, run `flutter run --dart-define=SECURITY_MODE=production`.
 - The check misses its values. The debug console says so.
 - `screenshot` is ignored, because it never ends.
+
+## The app stays on the screen of `verification`
+
+- A threat in `required` has no clear answer. With `serverVerification`, that is also so if your
+  server could not be reached: see `onFailure`. Look at `progress.unavailable`, and show a button for
+  `progress.retry`.
+- The time is over but `builder` still shows the loading page. When `retry` is not null, the checks
+  have ended.
+
+## Play Integrity gives no proof
+
+`onFailure` gets a `PlatformException`. Its `details` have the `errorCode` of Google and
+`isRemediable`, which says whether Google can help the user to solve it. `-3`, `-8`, `-12`, `-18` and
+`-100` can pass, so try again later. The others are in
+[Google's list](https://developer.android.com/google/play/integrity/error-codes).
 
 ## Screenshots are not blocked
 

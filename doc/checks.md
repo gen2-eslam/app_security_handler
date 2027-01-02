@@ -31,10 +31,15 @@ These `details` can come with `unknown` for any check:
 |---|---|
 | `notSupported` | This platform, version or device does not have the check |
 | `notConfigured` | `configure` did not get the values that it needs |
-| `error:<name>` | The check failed with this exception on Android |
+| `error:<name>` | The check, or a part of it, failed with this exception on Android |
+| `timeout` | No answer for 30 seconds |
 | `onlyEvents` | `checkThreat` cannot run it. Use `onThreat` or `onSecurityEvent` |
 
 Some checks are `unknown` without any `details`.
+
+A check often looks in several places. If one of them cannot be read, a finding of the others still
+counts. Without a finding, the check is `unknown` and not `notDetected`, because it did not see
+everything.
 
 ## Three ways to ask
 
@@ -106,6 +111,36 @@ and later tell the user about each screenshot that the app detected it.
 
 Only changes are reported. Before a sensitive action, call `checkThreat`, because the last result
 can be old.
+
+## One decision from many results
+
+`RiskPolicy` turns the results into one outcome, so that your rules are in one place. Make one for
+each kind of action:
+
+```dart
+const transfer = RiskPolicy(
+  detected: {
+    SecurityThreat.root: RiskOutcome.verify,
+    SecurityThreat.hooks: RiskOutcome.deny,
+  },
+  unknown: {SecurityThreat.hooks: RiskOutcome.retry},
+);
+final result = transfer.evaluate(await security.checkAllThreats());
+if (result.outcome == RiskOutcome.deny) return refuse();
+```
+
+- **It only calculates.** It locks nothing: your app acts on the outcome.
+- **Weak evidence cannot refuse anyone** by default. A sign that honest devices are known to have,
+  such as a VPN or Google Play Games on PC, leads to `verify` at most. Change that with `weakLimit`.
+- **An answer that is missing changes nothing** unless you say so in `unknown` or `fallback`. It is
+  always in `unavailable`.
+- **One cause counts once.** If your server refuses the device, `root`, `bootloader` and `emulator`
+  are one piece of evidence.
+- **There is no score.** A number would look exact, but nobody has measured how often each check is
+  right on the phones of your users.
+
+`signs` in the evidence, such as `root.file`, stay the same between versions, unlike `details`. They
+have no paths, names of apps or addresses.
 
 ## Choose what runs
 
@@ -225,7 +260,7 @@ The device is rooted or jailbroken.
 | `app:<package>` | Android | A root app, such as Magisk, KernelSU or APatch |
 | `mount` | Android | A root tool has mounted something over the system |
 | `mount:cacerts` | Android | Something is mounted over the certificates of Android |
-| `mount:writable` | Android | A folder of the system, such as `/` or `/vendor`, can be written to |
+| `mount:writable` | Android | The file system of a system folder, such as `/` or `/vendor`, can be written to |
 | `mount:module` | Android | A file of a Magisk or KernelSU module is mounted over the system |
 | `build:test-keys` | Android | The system is signed with public test keys |
 | `property:<name>` | Android | A system property that a normal device does not have |
@@ -238,7 +273,11 @@ The device is rooted or jailbroken.
 
 `unknown` with `simulator` in the iOS Simulator, and with `mac` for an iOS app on a Mac. On Android,
 `unknown` with `noMounts` if the app cannot read what is mounted, which every app normally can. iOS
-also gives `noMounts` in that case.
+also gives `noMounts` in that case. `noNativeCode` is explained [here](#nonativecode).
+
+`build:test-keys` and `property:ro.debuggable` also come with an honest custom system, such as many
+builds of LineageOS. If your app accepts those, set `acceptCustomAndroidSystem: true`. `root` then
+ignores these two signs, and only these.
 
 ### `hooks`
 
@@ -251,12 +290,22 @@ A hooking framework such as Frida or LSPosed is inside the app, or code was chan
 | `thread:<name>` | Both | A thread that Frida starts |
 | `port:<number>` | Both | Frida's server answers on this device |
 | `code:<library>` | Both | Code in memory differs from its file |
-| `method:<class>.<name>` | Both | A watched function now leads to other code |
+| `method:<class>.<name>` | Both | A watched function now leads to other code. `method:app_security_handler` on Android is one of this package |
 | `table:<name>` | Both | A function table now leads to other code |
 | `answer:<class>.<name>` | Android | A Java method gives another answer than the system itself. Only `File.exists` and `SystemProperties.get` |
 | `pipe` | Android | An open file that Frida uses |
 | `class:<name>` | Android | A class of Xposed or Substrate |
 | `hidden:<library>` | iOS | A loaded library that the list of libraries does not show |
+| `code:generated` | iOS | Code that was made in memory. Only reported together with another finding |
+
+| `details` with `unknown` | Platform | Meaning |
+|---|---|---|
+| `noMemoryMap` | Android | The app cannot read its own memory map |
+| `noCodeCheck` | Both | No code could be compared with its file |
+| `uncheckedCode:<library>` | Android | Important code, such as `libc.so` or the package's own, could not be compared |
+| `noThreads` | Both | The system did not give the list of threads |
+| `noOpenFiles` | Android | The app cannot list its own open files |
+| `noLibraryList` | iOS | The system did not give the list of libraries |
 
 Some SDKs change system code themselves. Test your release build on real devices before you
 lock because of it.
@@ -269,6 +318,16 @@ lock because of it.
 | `java` | Android | A Java debugger is attached |
 | `debuggable` | Android | The app allows a debugger, as every debug build does |
 | `changedCodeAllowed` | iOS | iOS accepts changed code in the app. A debugger or a jailbreak causes that |
+
+`unknown` with `noStatus` if the system does not tell the app about its own process, and with
+`noThreads` if Android does not list its threads.
+
+#### `noNativeCode`
+
+On Android, `root`, `debugger`, `emulator` and `appIntegrity` read the system with the package's own C++
+library. If Android cannot load it, they read through Java, which hooking tools can easily change. What
+they find still counts, but finding nothing is then `unknown` with `noNativeCode`. `hooks` says
+`noCodeCheck`. It should not happen in an app that is installed completely.
 
 ### `emulator`
 
@@ -305,9 +364,11 @@ them. Without them it is `unknown` with `notConfigured`, and debug builds say so
 | `bundle:<id>` | iOS | Another bundle ID |
 | `team:<id>` | iOS | Another team |
 | `signature:<id>` | iOS | Another team in the signature of the app |
+| `bundle:none`, `signature:none` | iOS | The app has no bundle ID or no signature |
 
 On Android it is `unknown` with `noApkCertificate` if the app cannot read the certificate from the APK
-file, because the answer of Android alone can be changed.
+file, because the answer of Android alone can be changed, and with `noCertificate` if Android does not
+give one. The file is read for signatures of version 2 and later.
 
 If you see `certificate:` in your own app from Google Play, you probably used the hash of your
 upload key.
@@ -322,7 +383,7 @@ TestFlight.
 
 | `details` | Platform | Meaning |
 |---|---|---|
-| `installer:<package>` | Android | What installed the app, or `none`, for example with ADB |
+| `installer:<package>` | Android | What installed the app, or `none`, for example with ADB. `com.android.shell` if a computer installed it with ADB and named another installer |
 | `provisioningProfile` | iOS | A build from Xcode, an ad hoc or an enterprise build |
 | `trollStore` | iOS | Installed with TrollStore |
 
@@ -376,7 +437,8 @@ Android only. The app runs inside a cloning app such as Parallel Space: `folder:
 
 ### `unsecureWifi`
 
-Android 12 and later. The Wi-Fi is `open` or uses `wep`. `unknown` while a VPN is running.
+Android 12 and later. The Wi-Fi is `open` or uses `wep`. `unknown` while a VPN is running, and with
+`noNetworkDetails` if Android does not describe the network.
 
 ### `locationSpoofing`
 
@@ -407,6 +469,12 @@ and checks the signature up to Google.
 | `expiredCertificate` | `unknown` | A certificate of the key is out of date. The clock of the device can be wrong |
 | `noRevocationList` | `unknown` | The list could not be downloaded. Your app needs `INTERNET` |
 
+If your app accepts another system, such as GrapheneOS, give `trustedAndroidBootKeys` the hashes of
+its boot keys, as 64 hex characters. The makers publish them, for example
+[GrapheneOS](https://grapheneos.org/articles/attestation-compatibility-guide). A system with such a
+key is `notDetected` if the bootloader is locked and the rest of the statement is right. This does
+not change `root`, and not what your server or Play Integrity says.
+
 It downloads Google's public list at most once a day. Nothing about the user or the device is in
 the request.
 
@@ -415,6 +483,10 @@ the request.
 Android only. An accessibility service is on that is not from the system, Google Play, a store in
 `androidStores` or `trustedAccessibilityApps` (`app:<package>`). Malware uses such services to read
 the screen and tap for the user. Some people need such an app, so do not lock because of it.
+
+Another app can use the name of one that you trust. Add the base64 SHA-256 hash of its certificate to
+accept only the real one: `trustedAccessibilityApps: ['com.example.reader:<hash>']`. The same works in
+`trustedKeyboards`.
 
 ### `biometricsChanged`
 
@@ -445,7 +517,8 @@ assert(settings.state != ThreatState.detected, '${settings.details}');
 | `backup` | Android | The app's data can be in a backup | `android:allowBackup="false"` |
 | `http` | Both | Plain http is allowed everywhere | Remove `usesCleartextTraffic` or `cleartextTrafficPermitted`, or `NSAllowsArbitraryLoads` on iOS |
 | `http:web`, `http:media`, `http:<domain>` | iOS | Plain http is allowed in web views, for media or for a domain | Remove the exception |
-| `exported:<class>` | Android | Every other app can open this part of yours | `android:exported="false"`, or a permission |
+| `tls:<domain>` | iOS | TLS 1.0 or 1.1, which are broken, are allowed for a domain | Remove `NSExceptionMinimumTLSVersion` |
+| `exported:<class>` | Android | Every other app can open this part of yours. A permission of the level `normal` does not help, because Android gives it to every app | `android:exported="false"`, or a permission of the level `signature` |
 | `fileSharing` | iOS | A computer can read the app's Documents folder | Remove `UIFileSharingEnabled` |
 
 If you need a setting, copy its text to `acceptedSettings` in `SecurityConfig`, for example

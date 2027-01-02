@@ -41,6 +41,13 @@
 | App switcher | Android 13+ | `Activity.setRecentsScreenshotEnabled` |
 | App switcher | iOS | A black `UIWindow` while the scene is not active |
 
+## When a part of a check cannot run
+
+A check on Android asks each of its sources by itself. A finding of one source counts, whatever
+happens to the others. If nothing was found and one source failed, the result is `unknown`. On iOS
+a list that the system does not give has the same effect. So `notDetected` means that every source
+answered, except where [limits](limits.md) says otherwise.
+
 The Android part adds the `ACCESS_NETWORK_STATE`, `DETECT_SCREEN_CAPTURE`,
 `DETECT_SCREEN_RECORDING` and `HIDE_OVERLAY_WINDOWS` permissions, which Android grants without asking the
 user. It also adds `<queries>` entries for accessibility services, keyboards and apps with an

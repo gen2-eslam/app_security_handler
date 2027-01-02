@@ -28,7 +28,8 @@ your server's key. **Every feature is optional: nothing runs until you use it.**
 | **Surroundings** | VPN, proxy, added certificates, open Wi-Fi, fake location, wrong clock, calls, unknown keyboards and accessibility services | [Checks](doc/checks.md) |
 | **Screen** | Block screenshots, recordings, overlays and other keyboards, and cover the app switcher | [Screen protection](doc/screen_protection.md) |
 | **Connection** | Pin your server's key, or the authorities of your CDN | [Certificate pinning](doc/certificate_pinning.md) |
-| **Server** | Send results to your server, or let it decide with Play Integrity and App Attest | [Server](doc/server.md) |
+| **Server** | Send results to your server, let it decide with Play Integrity and App Attest, or prove one request | [Server](doc/server.md) |
+| **Decision** | Hide the app until the first checks finish, and turn many results into one outcome | [Getting started](doc/getting_started.md#wait-for-the-first-checks), [Risk policy](doc/checks.md#one-decision-from-many-results) |
 | **Other apps** | Scan for dangerous apps with your own rules, on Android | [Malware scan](doc/malware_scan.md) |
 
 Not every check exists on both platforms. The [overview](doc/checks.md#overview) shows which.
@@ -49,7 +50,7 @@ dependencies:
   app_security_handler:
     git:
       url: https://github.com/gen2-eslam/app_security_handler.git
-      ref: 1.9.1
+      ref: 1.10.0
 ```
 
 [Getting started](doc/getting_started.md) has the setup of each platform and where to find the
@@ -152,7 +153,7 @@ are [your app's part](doc/app_security_guide.md).
   [server verification](doc/server_verification.md).
 - Honest users can be `detected` too. Test your release build on real devices, and start by
   only logging the results before you lock anyone out.
-- Some iOS checks have not been tested on a real device with a jailbreak or TrollStore.
+- Some iOS checks have not been tested on a real device with a jailbreak.
 
 Read [all limits](doc/limits.md) before you block users.
 

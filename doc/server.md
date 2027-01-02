@@ -31,8 +31,9 @@ failure, and are lost when the app closes.
 | `includeDetails` | `false` | Adds what was found, which can name apps on the device |
 | `delay` | 2 seconds | How long to collect results before they are sent together |
 | `retryDelays` | 5 seconds, 30 seconds, 2 minutes | How long to wait after each failure |
+| `sendTimeout` | 30 seconds | After this, `send` counts as failed. Your server can then get a report twice |
 | `maxQueued` | 100 | When more wait, the oldest are dropped |
-| `onFailure` | – | Called each time `send` throws |
+| `onFailure` | – | Called each time `send` throws or takes too long |
 
 One report as JSON:
 
@@ -47,7 +48,8 @@ One report as JSON:
 ```
 
 A report that is sent again keeps its `id`, so your server can drop repeats. The time comes
-from the device's clock, which can be wrong.
+from the device's clock, which can be wrong. If your server decided, or could not be reached, the
+report also has `"source": "server"` or `"source": "fallback"`.
 
 ## Let your server decide
 

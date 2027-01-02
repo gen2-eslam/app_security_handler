@@ -50,14 +50,17 @@ signals instead of blocking the user on it alone.
   to the same question, for example `answer:File.exists`. Only `File.exists` and
   `SystemProperties.get` are compared, for the files of root tools and a few properties. A
   replaced method that still gives the right answers, or that fails, is not found this way.
+- `uncheckedCode:` only names important libraries. Another one whose file the app cannot read is left out
+  without a sign, because honest devices can have those.
 - On iOS, `code:generated` is only reported together with another finding, because
   iOS itself can make code in memory.
 - `changedCodeAllowed` in the details of `debugger` on iOS means that iOS accepts
   changed code in the app. A debugger causes that, and so do many jailbreaks.
 - `apk:` in the details of `appIntegrity` is a certificate read from the APK file, and
   `signature:` is the team in the signature of the iOS app.
-- The iOS checks for TrollStore, hidden files and libraries, and a writable system
-  volume have not been tested on a real device with a jailbreak or TrollStore.
+- The iOS checks for hidden files and libraries, and a writable system volume, have not been
+  tested on a real device with a jailbreak. TrollStore does not support iOS 18, which this
+  package needs, so its check has not been tested and is not expected to find anything there.
 - Some SDKs change system code themselves, for example to measure performance, and a
   native debugger does so for breakpoints. Test your release build on real devices
   before you block users because of `code:`. On iOS it has only been tested in the
@@ -88,6 +91,8 @@ signals instead of blocking the user on it alone.
 - `automation` reports that Appium is installed, not that it is in use now.
 - `emulator` also reports Google Play Games on PC, which honest users play on. If your
   app supports it, leave `emulator` out of the threats that lock the app.
+- If the graphics driver gives no name, `emulator` can still be `notDetected`, without having seen the
+  driver.
 - `renderer:` in the details of `emulator` is only for drivers that no phone or Chromebook is
   known to have. An emulator that uses another driver, or that changes the name, passes.
 - On iOS, the signs of a virtual iPhone (`file:`, `board:`, `virtualMachine` and `noGpu`)
@@ -95,12 +100,25 @@ signals instead of blocking the user on it alone.
   only reported as `unknown`. Its owner can hide them all.
 - Some protection SDKs unpack their own library in memory. `hooks` then reports `library:memory`
   on every device, so test your release build before you lock because of it.
-- `mount:module` on Android and `mount:/usr/lib` on iOS have not been tested on a rooted or
-  jailbroken device. Tools that hide root from an app also remove such mounts for it.
+- `mount:module` on Android has only been tested with a mount made by hand
+  [on an emulator](device_testing.md#a-confirmed-result-android-17-emulator--single-signs-of-root), and
+  `mount:/usr/lib` on iOS not on a jailbroken device. Tools that hide root from an app also remove such
+  mounts for it.
+- `file:` in the details of `root` on Android needs a folder that apps may look into. On a test build of
+  Android 17, `/system/xbin` is closed to apps, so its `su` was not reported. The check cannot tell that
+  from a file that is not there.
 - On Android devices with pages of 16 KB, a library that was made for pages of 4 KB is copied into
   memory. `hooks` cannot compare the code of such a copy with its file.
 - On iOS, `hooks` knows the libraries inside the app only by their exact names, so that an honest
   name does not lock the app. A hooking library that was renamed there is not found by its name.
+- A security SDK in your app that attaches to its own process, to keep debuggers out, is reported as
+  `debugger` with `native` on Android. Test your release build with it.
+- `appIntegrity` on Android reads signatures of version 2 and later from the APK file. An app that is
+  only signed with version 1 is `unknown` with `noApkCertificate`.
+- `appIntegrity` compares the base APK. Android itself refuses to install a split APK that is signed
+  by someone else.
+- `trustedAndroidBootKeys` says which system started, and not that nobody attacked it since. Keep
+  `root` and `hooks` too.
 - `mount:writable` in the details of `root` has not been tested on many real devices. A test
   build of Android whose system was made writable with `adb remount` is reported too.
 - roothide gives its files random names, so `root` only finds it on iOS by a library that it
@@ -116,6 +134,9 @@ signals instead of blocking the user on it alone.
   On Android it only sees strong (class 3) biometrics, and removing one of several does
   not count. On iOS it does, but Apple says a major iOS update can rarely look like a
   change too.
+- `ongoingCall` is only on Android. It cannot tell who is calling or whether the user is being tricked.
+- `unofficialStore` on Android reports an app that ADB installed, whatever installer it named. An app
+  from before an update to Android 11 has no record of that. Someone with root can change the record.
 - `untrustedAccessibility` also reports an honest app that was not installed from a
   store. It cannot see malware that came from the store or with the system.
 - `scanForMalware` compares what Android says about other apps. It does not read their code
@@ -135,7 +156,14 @@ signals instead of blocking the user on it alone.
 - `untrustedKeyboard` trusts every keyboard from the store and the system, and those can
   send what is typed to their maker too.
 - `insecureSettings` does not see which files a backup leaves out, or http that Android
-  allows for single domains. An exported part can be safe if it checks its callers.
+  allows for single domains. An exported part can be safe if it checks its callers. A permission that no app
+  on the device defines counts as protected, although another app could define it.
 - The http settings do not apply to Dart's `HttpClient`, which can always use plain http.
   [`pinnedHttpClient`](certificate_pinning.md) refuses it.
+- `SecurityGate` hides the app from an honest user on a bad device. With `verification` too, someone
+  who controls the device can remove it, so it is not a security boundary.
+- `RiskPolicy` runs on the device and can be changed there. Let your server decide about anything
+  that matters.
+- `proveRequest` proves that a genuine app sent this request. It does not prove that the user wanted
+  it: malware that taps for the user causes a genuine request too.
 - Nothing can stop someone from photographing the screen with another device.

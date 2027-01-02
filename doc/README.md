@@ -15,5 +15,6 @@
 | [What your app has to do](app_security_guide.md) | Cover the rest of the OWASP Mobile Top 10 |
 | [How it works](how_it_works.md) | See the method behind each check, and add one |
 | [Test plan for real devices](device_testing.md) | Test the checks on honest and rooted devices |
+| [Security evaluation](evaluate/README.md) | See what could be better, if you work on the package |
 
 For a whole app, see [secure_app.dart](../example/lib/secure_app.dart).

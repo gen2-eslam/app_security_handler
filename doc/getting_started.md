@@ -26,7 +26,7 @@ dependencies:
   app_security_handler:
     git:
       url: https://github.com/gen2-eslam/app_security_handler.git
-      ref: 1.9.1
+      ref: 1.10.0
 ```
 
 ```bash
@@ -138,6 +138,34 @@ MaterialApp(
 )
 ```
 
+### Wait for the first checks
+
+Without more, the app is visible for the moment that the first checks take. To show another screen
+until then, add `verification`:
+
+```dart
+SecurityGate(
+  lockOn: const {SecurityThreat.root, SecurityThreat.hooks},
+  verification: GateVerification(
+    builder: (context, progress) => progress.retry == null
+        ? const LoadingPage()
+        : TryAgainPage(onPressed: progress.retry),
+  ),
+  lockedBuilder: (context, threats) => const BlockedPage(),
+  child: child!,
+)
+```
+
+- After `timeout`, 10 seconds by default, the app opens without the answers that are missing. A
+  threat that is found later still locks it. With `serverVerification`, use a longer time than its
+  own `timeout`.
+- With `required: {SecurityThreat.hooks}`, the app stays closed until that check gives a clear
+  answer, and `progress.retry` runs it again. **An honest user whose device cannot answer does not
+  get in**, so use it only where that is better than an open app. With `serverVerification`, a check
+  that your server decides also needs your server: `ThreatSource.fallback` is not a clear answer.
+- The app is not built meanwhile, so there is no `Navigator` yet. Do not open a page or a dialog
+  from `builder`.
+
 Protect the screen while a sensitive page is open:
 
 ```dart
@@ -185,7 +213,10 @@ every build is `production`.
 
 ## Before you publish
 
-- [ ] The build is made without `SECURITY_MODE=testing`.
+- [ ] The build is made without `SECURITY_MODE=testing`. For an APK,
+      [`tool/check_release.dart`](../tool/check_release.dart) builds it and fails if the mode, the
+      certificate or the debugger setting is wrong. Copy it to your app and use it in your CI.
+      It does not check an app bundle or an iOS app.
 - [ ] `appIntegrity` is `notDetected` in the app that you install **from the store**. A wrong
       hash would lock out every user.
 - [ ] Your release build has run on real, honest devices of several makers, and none of the
@@ -197,3 +228,14 @@ every build is `production`.
 
 For the first version, only [report](server.md) the results and lock nothing. When you know
 what honest devices look like, start to lock.
+
+### Turn it on step by step
+
+1. Report only, for all users. Look at every `detected`, by model and system version.
+2. Lock on one threat, for a small part of your users, such as with a staged rollout of the store.
+3. Watch the reports and your support before you add another threat or more users.
+4. Keep a way back. `lockOn` can come from a setting that your server gives, so that you can stop a
+   false alarm without a new version. The package does not load such settings itself. If they do not
+   arrive, use the values in the app.
+
+Do the same again after a new major version of Android or iOS, and after you add an SDK.

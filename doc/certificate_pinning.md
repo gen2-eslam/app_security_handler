@@ -91,12 +91,31 @@ This check is weaker than `pins`: a certificate that a listed authority issues
 to someone else for your host would be accepted. It still blocks certificates
 added to the device, such as those of Charles or Burp.
 
+## Change a key without locking anyone out
+
+1. Create the next key now, and add its pin as the second one of the host.
+2. Publish that version, and wait until nearly all users have it. Your server can see which version
+   sends a request.
+3. Only then put the certificate with the next key on the server.
+4. Create another key, add its pin, and take the old pin out in a later version.
+
+If a key is lost or stolen before step 3, switch to the backup key at once. That is what it is for,
+so keep it away from the server. Test the change on a test host first: connect with the old version
+of your app and with the new one.
+
+There is no way to change the pins from outside, because whoever can send new pins can also send
+wrong ones.
+
 ## Before you turn it on
 
 - With `pins`, if the key changes and no pin matches, every installed app stops
   connecting until it is updated. Reuse the key when you renew the certificate.
 - With either map set, the client blocks plain http, hosts that are not listed,
   and proxies. Users on networks that require a proxy cannot connect.
+- Host names must match exactly. `example.com` does not cover `api.example.com`, and `*.example.com`
+  is refused with an `ArgumentError`. A redirect needs an entry for each host on the way.
+- The certificate must still be valid. A right pin does not help an expired certificate or one for
+  another host.
 - It covers only requests made with this client. WebViews, native SDKs and
   `Image.network` are not covered. Flutter web is not supported.
 - Someone who controls the device can remove the check from the app.

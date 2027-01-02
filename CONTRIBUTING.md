@@ -22,7 +22,7 @@ Reports from real devices are what the project needs most.
 |---|---|
 | Honest phones by Samsung, Xiaomi, Oppo and others | Changes by the maker cause most false alarms |
 | Honest iPhones from TestFlight or the App Store | `code:` in `hooks` has only been tested in the Simulator |
-| Jailbroken iPhones and TrollStore | These checks have not been tested on a real device |
+| Jailbroken iPhones with iOS 18 or later | These checks have not been tested on a real device |
 | Android with a hidden Magisk, KernelSU or APatch | They may pass `root` |
 
 [doc/device_testing.md](doc/device_testing.md) has the full plan. Only test on devices

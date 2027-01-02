@@ -26,6 +26,29 @@ This table compares the package with the
 > no screen lock or that the device is rooted, but it cannot fix that. Only the user, or
 > the maker of the device, can.
 
+## The OWASP MASVS
+
+Which checks can help you with a control of the
+[OWASP MASVS](https://mas.owasp.org/MASVS/). **Using a check does not mean that your app meets the
+control**, and nobody has certified this package.
+
+| Control | Weakness (MASWE) | What helps |
+|---|---|---|
+| RESILIENCE-1 | 0051, 0053, 0052 | `root`, `emulator`, `multiInstance` |
+| RESILIENCE-1 | 0054, 0056 | `bootloader`, [server verification](server_verification.md) |
+| RESILIENCE-1 | 0055 | [`scanForMalware`](malware_scan.md) |
+| RESILIENCE-2 | 0056 | `appIntegrity`, `unofficialStore`, server verification |
+| RESILIENCE-3 | 0059 | `obfuscationIssues`, and building with `--obfuscate` |
+| RESILIENCE-4 | 0058, 0065, 0064, 0063 | `hooks`, `debugger` |
+| PLATFORM-3 | 0038, 0039, 0040, 0031 | `SensitivePage`, `setOverlayBlocking`, `setScreenControlBlocking`, `untrustedKeyboard` |
+| PLATFORM-1, NETWORK-1 | 0018, 0026 | `insecureSettings` |
+| NETWORK-1 | 0027 | `trafficInterception` |
+| NETWORK-2 | 0028 | [`pinnedHttpClient`](certificate_pinning.md) |
+| CODE-1 | 0041 | `outdatedSystem` |
+| AUTH, STORAGE | 0017, 0030 | `passcodeNotSet`, `copySensitive` |
+
+OWASP still changes the numbers of the weaknesses, so look them up before you use them in a report.
+
 ## Packages that can help
 
 These are suggestions and not part of this package. We do not test or maintain them, so
@@ -54,6 +77,8 @@ of `sqlite3` 3.x.
   `--obfuscate`.
 - Check every permission and every input again on the server. A changed app can send
   anything.
+- Have a way to make users update, such as a minimum version that your server tells the app, so that you
+  can close a hole in an old version. This package has none.
 - Do not keep the user's password. Keep a token that expires and that the server can revoke.
 - Do not write tokens or personal data to logs, analytics or crash reports.
 - Collect only what you need, tell the user why, and let them delete it.

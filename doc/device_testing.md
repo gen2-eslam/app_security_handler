@@ -18,9 +18,12 @@ before it is solved.
 | An honest Pixel | Android without changes by the maker | Yes |
 | An honest Samsung and an honest Xiaomi | Changes by the maker are the most common reason for a false alarm | Yes |
 | Android 11 or 12 | The oldest supported versions | Preferred |
+| A phone with pages of 16 KB, and one with 4 KB | Memory is compared page by page. Show the size with `adb shell getconf PAGE_SIZE` | Preferred |
+| Android without Google Play, such as a new Huawei | Play Integrity gives no proof there | If you have such users |
+| A custom system, such as GrapheneOS or LineageOS | For `trustedAndroidBootKeys` and `acceptCustomAndroidSystem` | If you accept them |
 | A Mac with an Apple chip | The fix for `root` on a Mac has only been tested with unit tests | If your app is available on the Mac |
 | Android with root (Magisk or KernelSU) | To test the detection | Preferred |
-| An iPhone with a jailbreak or TrollStore | To test the detection | If you have one |
+| An iPhone with iOS 18 or later and a jailbreak | To test the detection | If you have one |
 
 Do not root or jailbreak your main phone. Unlocking the bootloader erases everything on the
 device, and can stop banking apps from working.
@@ -181,6 +184,30 @@ Make them while the app is in the background, then return to it. The result shou
 | Record the screen (Android 15+ or iOS) | `screenRecording: detected` | `notDetected` |
 | Delete the app and install it again (iOS) | `deviceIdChanged: detected` | Until `trustCurrentDevice` |
 
+Also try these once, if your app has them:
+
+| Case | Look at |
+|---|---|
+| A work profile, a second user, or Xiaomi's cloned apps | `multiInstance` and `appIntegrity` |
+| The app on an SD card that was made part of the storage | `hooks` and `unofficialStore` |
+| Split screen, a second display or a foldable | The covers and `isScreenshotBlocked` |
+| No network, then network again, with `serverVerification` | `source` goes from `fallback` to `server` |
+| `serverVerification` with a used-up quota or a wrong project number | `onFailure` tells you, and the local checks answer |
+| A release with a new signing key (Google Play) | `appIntegrity`. List every certificate that your supported Android versions can see |
+
+To measure how long the checks take on a phone, run this in `example`. It prints a line with `BENCH`
+for each check:
+
+```bash
+flutter run --profile -t lib/benchmark.dart
+```
+
+This runs the real native code of every check once and fails if one crashes or gives no answer:
+
+```bash
+flutter test integration_test
+```
+
 ## 7. Compromised devices
 
 Only on test devices that you own, and download the tools from their official pages. Test each case
@@ -197,7 +224,6 @@ alone, and return to a clean state between two tests.
 | [Bypass Root Check Pro](https://github.com/Xposed-Modules-Repo/com.gauravssnl.bypassrootcheck.pro) enabled for the app | `hooks: detected` with `method:` and `code:libc.so` |
 | A build signed with another key | `appIntegrity: detected` |
 | An iPhone with a jailbreak | `root: detected`, and `hooks: detected` if tweaks run in the app |
-| Installed with TrollStore | `unofficialStore: detected` with `trollStore` |
 
 The settings of Bypass Root Check Pro name a single app: `com.kimchangyoun.rootbeerFresh.sample`. If
 LSPosed does not let you choose your app, make a test build of the example with that
@@ -224,6 +250,31 @@ v1.10.1 (the log confirmed: "All root detection bypassed"). Our app reported:
 
 This was on an emulator, so it still has to be confirmed on a real device. The test did not change
 any check.
+
+### A confirmed result (Android 17 emulator + single signs of root)
+
+On 2 January 2027, a release build ran on the `userdebug` image of Android 17 (`default`, arm64), which
+allows `adb root`. Each sign was made by hand, tested alone and then removed. No root tool was
+installed, so this tests the signs and not Magisk or KernelSU themselves.
+
+| State | `root`, always `detected` | Other checks |
+|---|---|---|
+| The image as it is | `build:test-keys`, `property:ro.adb.secure` | `debugger`, `hooks` and `appIntegrity` were `notDetected` |
+| `adb root` | Nothing new | No change |
+| A file from `/data/adb/modules` mounted over `/system/etc/hosts` | Also `mount:module` | No change |
+| A `tmpfs` with the source `magisk` over `/system/etc/security/cacerts` | Also `mount` and `mount:cacerts` | No change |
+| A writable `tmpfs` over `/system/xbin` | Also `mount:writable` | No change |
+| SELinux turned off | Also `selinux:off` and `property:ro.debuggable` | No change |
+| An empty file `/data/local/bin/su` | Also `file:/data/local/bin/su` | No change |
+| `strace` attached to the app | Nothing new | `debugger: detected` with `native` |
+
+What this does not show:
+
+- The image has signs of root from the start, so `root` was never `notDetected` here. The result is the
+  new detail in each row.
+- The image has its own `/system/xbin/su`, which was **not** reported, because apps may not look into
+  that folder there. See [limits](limits.md).
+- Tools that hide root, real devices, KernelSU and APatch were not tested.
 
 ## 8. Write down the results
 
