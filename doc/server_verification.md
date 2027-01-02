@@ -160,15 +160,12 @@ const isWatched = ['UNKNOWN_CAPTURING', 'UNKNOWN_CONTROLLING'].some((risk) => ap
 - Google leaves out accessibility services that it has verified, so blind users can go on.
 - If `apps` is missing, Google did not check. That does not mean that all is well.
 
-This is not a part of the `ServerVerdict`: use it on your server, for example to refuse a payment
-until the user closes the other app. Ask for a new proof right before a payment, as in
-[One action](#one-action), because an app can start after the last one. If `apps` is missing,
-`isWatched` is false although nobody looked: treat a missing list as unknown.
+Ask for a new proof right before a payment, as in [One action](#one-action), because an app can start
+after the last one. If `apps` is missing, `isWatched` is false although nobody looked: treat a missing list
+as unknown.
 
-The same payload can have `playProtectVerdict`, if you turn it on: `NO_ISSUES`, `NO_DATA`,
-`POSSIBLE_RISK`, `MEDIUM_RISK`, `HIGH_RISK` or `UNEVALUATED`. Honest users have Play Protect off
-too, so warn them, and do not refuse for `NO_DATA`, `POSSIBLE_RISK` or `UNEVALUATED`. See
-[Google's description](https://developer.android.com/google/play/integrity/verdicts).
+Your server can also send these signals to the app in `accessRisk` and `playProtect` of the `ServerVerdict`.
+[App access risk](app_access_risk.md) has the values and how to react.
 
 If you also publish outside Google Play, leave out `isFromStore`, and `isAppGenuine`
 too if another store signs the app with its own key. The local checks then use

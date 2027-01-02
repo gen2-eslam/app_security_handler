@@ -100,6 +100,12 @@ enum SecurityThreat {
   /// `setThirdPartyKeyboardBlocking`. Not in [standard].
   untrustedKeyboard(repeats: true),
 
+  /// The app's own code, or a table that leads to it, was changed in memory, or lost
+  /// its protection. [hooks] finds most of it too, and also looks for known tools. This
+  /// check needs no known tool, looks at more, and tells what it could not see:
+  /// `checkMemoryIntegrity` has that with types. Not in [standard].
+  memoryTampering(repeats: true),
+
   /// A VPN is running. `details` has its network interfaces. `checkVpn` answers
   /// with a type of its own.
   vpn,

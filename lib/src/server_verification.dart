@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'access_risk.dart';
 import 'security_threat.dart';
 
 /// Lets your server judge the app and the device, with Play Integrity on
@@ -123,17 +124,28 @@ class ServerVerdict {
     this.isFromStore,
     this.isBootGenuine,
     this.isAppAttestKeySaved,
+    this.accessRisk,
+    this.playProtect,
   });
 
   /// Reads the names of the fields from JSON. A missing one is null.
   ///
-  /// Throws a [TypeError] if a field is not a bool.
+  /// Throws a [TypeError] if a field has the wrong type.
   factory ServerVerdict.fromJson(Map<String, Object?> json) => ServerVerdict(
     isAppGenuine: json['isAppGenuine'] as bool?,
     isDeviceGenuine: json['isDeviceGenuine'] as bool?,
     isFromStore: json['isFromStore'] as bool?,
     isBootGenuine: json['isBootGenuine'] as bool?,
     isAppAttestKeySaved: json['isAppAttestKeySaved'] as bool?,
+    accessRisk: switch (json['accessRisk']) {
+      null => null,
+      final risk => AccessRisk.fromJson(risk),
+    },
+    playProtect: switch (json['playProtect']) {
+      null => null,
+      final String state => PlayProtectState.parse(state),
+      _ => PlayProtectState.other,
+    },
   );
 
   /// Decides `appIntegrity`. On iOS, anything but true also makes the next
@@ -160,6 +172,14 @@ class ServerVerdict {
 
   /// Decides `unofficialStore`.
   final bool? isFromStore;
+
+  /// Which apps could see or control the screen. Decides no threat, and does not
+  /// count as a verdict. Null if your server does not send it.
+  final AccessRisk? accessRisk;
+
+  /// What Play Protect says. Decides no threat, and does not count as a verdict.
+  /// Null if your server does not send it.
+  final PlayProtectState? playProtect;
 }
 
 enum IntegrityProofType {

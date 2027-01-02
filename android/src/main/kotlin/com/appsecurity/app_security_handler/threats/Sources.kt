@@ -1,6 +1,7 @@
 package com.appsecurity.app_security_handler.threats
 
 import com.appsecurity.app_security_handler.detectors.DetectionResult
+import com.appsecurity.app_security_handler.detectors.DetectionState
 
 /**
  * Reads the sources of one check, so that one that fails does not hide what the others found.
@@ -19,13 +20,24 @@ internal class Sources {
             null
         }
 
-    /** [missing] is what the check could not see, if anything. */
+    /** Why a part of the check has no answer, or null. */
+    fun gap(missing: String? = null): String? = error ?: missing
+
+    /**
+     * [missing] is what the check could not see, if anything. Findings that are all weak are in
+     * the details, but are no detection.
+     */
     fun answer(
         findings: List<String>,
         missing: String? = null,
+        isWeak: (String) -> Boolean = { false },
     ): DetectionResult {
-        val reason = error ?: missing
-        return if (findings.isEmpty() && reason != null) unknown(reason) else resultOf(findings)
+        val reason = gap(missing)
+        return when {
+            !findings.all(isWeak) -> resultOf(findings)
+            reason != null -> unknown(reason, *findings.toTypedArray())
+            else -> DetectionResult(DetectionState.INACTIVE, findings)
+        }
     }
 }
 

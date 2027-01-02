@@ -16,14 +16,7 @@ enum CodeScanner {
     var end = KERN_SUCCESS
     while true {
       var size: vm_size_t = 0
-      var info = vm_region_submap_info_64()
-      var count = mach_msg_type_number_t(
-        MemoryLayout<vm_region_submap_info_64>.size / MemoryLayout<natural_t>.size)
-      let result = withUnsafeMutablePointer(to: &info) {
-        $0.withMemoryRebound(to: Int32.self, capacity: Int(count)) {
-          vm_region_recurse_64(mach_task_self_, &address, &size, &depth, $0, &count)
-        }
-      }
+      let (result, info) = region(from: &address, size: &size, depth: &depth)
       guard result == KERN_SUCCESS else {
         end = result
         break
@@ -46,6 +39,21 @@ enum CodeScanner {
     return isComplete || !names.isEmpty ? names : nil
   }
 
+  /// The region at `address`, or the next one if there is none.
+  static func region(
+    from address: inout vm_address_t, size: inout vm_size_t, depth: inout natural_t
+  ) -> (kern_return_t, vm_region_submap_info_64) {
+    var info = vm_region_submap_info_64()
+    var count = mach_msg_type_number_t(
+      MemoryLayout<vm_region_submap_info_64>.size / MemoryLayout<natural_t>.size)
+    let result = withUnsafeMutablePointer(to: &info) {
+      $0.withMemoryRebound(to: Int32.self, capacity: Int(count)) {
+        vm_region_recurse_64(mach_task_self_, &address, &size, &depth, $0, &count)
+      }
+    }
+    return (result, info)
+  }
+
   /// One page can go away meanwhile, but if the kernel answers for none, nothing was checked.
   private struct PageCount {
     var asked = 0
@@ -63,14 +71,7 @@ enum CodeScanner {
     var start = address
     var size: vm_size_t = 0
     var depth: natural_t = 100
-    var info = vm_region_submap_info_64()
-    var count = mach_msg_type_number_t(
-      MemoryLayout<vm_region_submap_info_64>.size / MemoryLayout<natural_t>.size)
-    let result = withUnsafeMutablePointer(to: &info) {
-      $0.withMemoryRebound(to: Int32.self, capacity: Int(count)) {
-        vm_region_recurse_64(mach_task_self_, &start, &size, &depth, $0, &count)
-      }
-    }
+    let (result, info) = region(from: &start, size: &size, depth: &depth)
     // The answer is the next region if there is none at the address.
     guard result == KERN_SUCCESS, start <= address,
       info.protection & VM_PROT_EXECUTE != 0, canHaveWrittenPages(info)
@@ -95,7 +96,7 @@ enum CodeScanner {
     }
   }
 
-  private static func libraryName(at address: vm_address_t) -> String? {
+  static func libraryName(at address: vm_address_t) -> String? {
     var info = Dl_info()
     guard dladdr(UnsafeRawPointer(bitPattern: address), &info) != 0, let path = info.dli_fname
     else { return nil }

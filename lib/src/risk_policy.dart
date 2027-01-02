@@ -52,7 +52,8 @@ class RiskEvidence {
   });
 
   /// More than one if your server refused the whole device: Google does not say
-  /// whether that is root, the bootloader or an emulator.
+  /// whether that is root, the bootloader or an emulator. Also if
+  /// [SecurityThreat.hooks] and [SecurityThreat.memoryTampering] found the same change.
   final Set<SecurityThreat> threats;
 
   final RiskCategory category;
@@ -231,6 +232,8 @@ class RiskPolicy {
       );
     }
 
+    _mergeMemory(results, evidence);
+
     bool isOld(SecurityThreat threat) {
       final limit = maxAgeOf[threat];
       final status = results[threat];
@@ -286,6 +289,31 @@ class RiskPolicy {
     SecurityThreat.bootloader,
     SecurityThreat.emulator,
   };
+
+  /// Both checks use the same scan, so one change would count twice.
+  static void _mergeMemory(
+    Map<SecurityThreat, ThreatStatus> results,
+    List<RiskEvidence> evidence,
+  ) {
+    const both = {SecurityThreat.hooks, SecurityThreat.memoryTampering};
+    final same = evidence.where((e) => both.containsAll(e.threats)).toList();
+    if (same.length < 2) return;
+    final [first, second] = same;
+    final details = results[first.threats.single]!.details.toSet();
+    if (!results[second.threats.single]!.details.any(details.contains)) return;
+    evidence
+      ..[evidence.indexOf(first)] = RiskEvidence(
+        threats: both,
+        category: first.category,
+        confidence: first.confidence.index >= second.confidence.index
+            ? first.confidence
+            : second.confidence,
+        source: first.source,
+        outcome: _strongest([first.outcome, second.outcome]),
+        signs: {...first.signs, ...second.signs},
+      )
+      ..remove(second);
+  }
 
   RiskOutcome _outcomeOf(SecurityThreat threat) =>
       detected[threat] ?? otherDetected;
@@ -345,7 +373,12 @@ class RiskPolicy {
         'property:ro.debuggable',
         'changedCodeAllowed',
       }.contains(detail) ||
-      const ['port:', 'playGames:', 'installer:'].any(detail.startsWith);
+      const [
+        'port:',
+        'playGames:',
+        'installer:',
+        'writableTable:',
+      ].any(detail.startsWith);
 
   static String _kindOf(String detail) {
     final kind = detail.split(':').first;
@@ -356,16 +389,18 @@ class RiskPolicy {
     'answer', 'apk', 'app', 'backup', 'board', 'build', 'bundle', //
     'certificate', 'changed', 'changedCodeAllowed', 'class', 'clonedUser',
     'code', 'dart', 'debuggable', 'device', 'deviceChanged', 'exported',
-    'file', 'fileSharing', 'fingerprint', 'folder', 'hardware', 'hidden',
-    'http', 'installer', 'ios', 'java', 'library', 'manufacturer', 'method',
-    'model', 'monkey', 'mount', 'native', 'offsetSeconds', 'open', 'package',
+    'exportedPath', 'file', 'fileSharing', 'fingerprint', 'folder',
+    'forwardSecrecy', 'hardware', 'hidden', 'http', 'import', 'installer',
+    'ios', 'java', 'library', 'manufacturer', 'method', 'model', 'monkey',
+    'mount', 'native', 'normalPermission', 'offsetSeconds', 'open', 'package',
     'pipe', 'playGames', 'port', 'product', 'property', 'provider',
     'provisioningProfile', 'proxy', 'reinstalled', 'removed', 'renderer',
     'revokedKey', 'sandbox', 'sdk', 'securityPatch', 'selfSignedSystem',
     'selinux', 'sensor', 'signature', 'simulated', 'simulator', 'software',
     'softwareAttestation', 'table', 'team', 'testHarness', 'thread', 'tls',
-    'trollStore', 'uid', 'unlocked', 'unverifiedSystem', 'verificationFailed',
-    'volume',
+    'trollStore', 'uid', 'unchecked', 'undefinedPermission', 'unlocked',
+    'unverifiedSystem', 'verificationFailed', 'volume', 'writableCode',
+    'writableTable',
   };
 
   static RiskCategory _categoryOf(SecurityThreat threat) => switch (threat) {
@@ -379,6 +414,7 @@ class RiskPolicy {
     SecurityThreat.adb ||
     SecurityThreat.devMode => RiskCategory.device,
     SecurityThreat.hooks ||
+    SecurityThreat.memoryTampering ||
     SecurityThreat.debugger ||
     SecurityThreat.multiInstance ||
     SecurityThreat.automation => RiskCategory.runtime,

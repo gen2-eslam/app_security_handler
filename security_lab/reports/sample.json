@@ -1,0 +1,797 @@
+{
+ "date": "2027-01-02T16:55:35.488900Z",
+ "android": "17",
+ "sdk": 37,
+ "device": "sdk_gphone64_arm64",
+ "androidBuild": "user",
+ "appBuild": "release, debug signature",
+ "counts": {
+  "pass": 65
+ },
+ "results": [
+  {
+   "id": "intent-valid",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"order\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"sender\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"callerUnknown\"]}"
+   ]
+  },
+  {
+   "id": "intent-valid-optional-extra",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"order\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"sender\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"callerUnknown\"]}"
+   ]
+  },
+  {
+   "id": "intent-unknown-action",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"action\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"sender\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"callerUnknown\"]}"
+   ]
+  },
+  {
+   "id": "intent-unknown-extra",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"unknownExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"sender\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"callerUnknown\"]}"
+   ]
+  },
+  {
+   "id": "intent-wrong-type",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"sender\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"callerUnknown\"]}"
+   ]
+  },
+  {
+   "id": "intent-out-of-range",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"sender\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"callerUnknown\"]}"
+   ]
+  },
+  {
+   "id": "intent-long-text",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"sender\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"callerUnknown\"]}"
+   ]
+  },
+  {
+   "id": "intent-parcelable-in-named-extra",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"malformed\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"sender\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"callerUnknown\"]}"
+   ]
+  },
+  {
+   "id": "intent-parcelable-in-other-extra",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"unknownExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"sender\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"callerUnknown\"]}"
+   ]
+  },
+  {
+   "id": "intent-grant-flag",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"uriPermission\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"sender\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"callerUnknown\"]}"
+   ]
+  },
+  {
+   "id": "intent-selector",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"component\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"sender\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"callerUnknown\"]}"
+   ]
+  },
+  {
+   "id": "intent-foreign-package",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"component\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"sender\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"callerUnknown\"]}"
+   ]
+  },
+  {
+   "id": "sender-shared",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"order\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"sender\",\"entry\":\"order\",\"allowed\":true,\"reasons\":[]}"
+   ]
+  },
+  {
+   "id": "sender-not-shared",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"order\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"sender\",\"entry\":\"order\",\"allowed\":false,\"reasons\":[\"callerUnknown\"]}"
+   ]
+  },
+  {
+   "id": "internal-from-own-app",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"opened\",\"entry\":\"internal\"}"
+   ]
+  },
+  {
+   "id": "internal-from-companion",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"refused\",\"error\":\"SecurityException\"}"
+   ]
+  },
+  {
+   "id": "forward-valid",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"outer\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"forward\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"started\",\"entry\":\"forward\",\"before\":false,\"after\":false}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"order\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"sender\",\"entry\":\"order\",\"allowed\":true,\"reasons\":[]}"
+   ]
+  },
+  {
+   "id": "forward-to-internal",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"outer\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"forward\",\"allowed\":false,\"reasons\":[\"component\"]}"
+   ]
+  },
+  {
+   "id": "forward-to-other-app",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"outer\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"forward\",\"allowed\":false,\"reasons\":[\"component\"]}"
+   ]
+  },
+  {
+   "id": "forward-grant-flag",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"outer\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"forward\",\"allowed\":false,\"reasons\":[\"uriPermission\"]}"
+   ]
+  },
+  {
+   "id": "forward-not-an-intent",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"outer\",\"allowed\":false,\"reasons\":[\"invalidExtra\"]}"
+   ]
+  },
+  {
+   "id": "forward-file-other-action",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"answer\",\"entry\":\"read\",\"result\":\"SecurityException\"}",
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"outer\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"forward\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"started\",\"entry\":\"forward\",\"before\":false,\"after\":false}",
+    "LAB {\"from\":\"companion\",\"event\":\"received\",\"grant\":false}",
+    "LAB {\"from\":\"companion\",\"event\":\"answer\",\"entry\":\"readForwarded\",\"result\":\"SecurityException\"}"
+   ]
+  },
+  {
+   "id": "forward-file-send",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"answer\",\"entry\":\"read\",\"result\":\"SecurityException\"}",
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"outer\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"forward\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"started\",\"entry\":\"forward\",\"before\":false,\"after\":true}",
+    "LAB {\"from\":\"companion\",\"event\":\"received\",\"grant\":true}",
+    "LAB {\"from\":\"companion\",\"event\":\"answer\",\"entry\":\"readForwarded\",\"result\":\"sample secret\"}"
+   ]
+  },
+  {
+   "id": "share-file-of-companion",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"share\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"read\",\"entry\":\"share\",\"text\":\"sample picture\"}"
+   ]
+  },
+  {
+   "id": "share-file-without-flag",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"share\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"read\",\"entry\":\"share\",\"text\":\"sample picture\"}"
+   ]
+  },
+  {
+   "id": "share-file-of-app-itself",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"share\",\"allowed\":false,\"reasons\":[\"host\"]}"
+   ]
+  },
+  {
+   "id": "share-file-of-app-with-user",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"share\",\"allowed\":false,\"reasons\":[\"userInfo\"]}"
+   ]
+  },
+  {
+   "id": "share-file-path",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"share\",\"allowed\":false,\"reasons\":[\"scheme\"]}"
+   ]
+  },
+  {
+   "id": "start-normal",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"main\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"dart\",\"event\":\"listening\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"page\",\"name\":\"/\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"onInsecureSettings\",\"state\":\"detected\",\"details\":[\"exported:com.appsecurity.lab.target.ForwardActivity\",\"exported:com.appsecurity.lab.target.NoRouteActivity\",\"exported:com.appsecurity.lab.target.OrderActivity\",\"exported:com.appsecurity.lab.target.PlainActivity\",\"exported:com.appsecurity.lab.target.PriceProvider\",\"exported:com.appsecurity.lab.target.PriceService\",\"exported:com.appsecurity.lab.target.SelfActivity\",\"exported:com.appsecurity.lab.target.ShareActivity\",\"exportedPath:com.appsecurity.lab.target.PathProvider\",\"undefinedPermission:com.appsecurity.lab.protected.permission.TYPO\",\"normalPermission:com.appsecurity.lab.protected.permission.NORMAL\"]}"
+   ]
+  },
+  {
+   "id": "route-plain-activity",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"listening\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"page\",\"name\":\"/\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"page\",\"name\":\"/admin\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"onInsecureSettings\",\"state\":\"detected\",\"details\":[\"exported:com.appsecurity.lab.target.ForwardActivity\",\"exported:com.appsecurity.lab.target.NoRouteActivity\",\"exported:com.appsecurity.lab.target.OrderActivity\",\"exported:com.appsecurity.lab.target.PlainActivity\",\"exported:com.appsecurity.lab.target.PriceProvider\",\"exported:com.appsecurity.lab.target.PriceService\",\"exported:com.appsecurity.lab.target.SelfActivity\",\"exported:com.appsecurity.lab.target.ShareActivity\",\"exportedPath:com.appsecurity.lab.target.PathProvider\",\"undefinedPermission:com.appsecurity.lab.protected.permission.TYPO\",\"normalPermission:com.appsecurity.lab.protected.permission.NORMAL\"]}"
+   ]
+  },
+  {
+   "id": "route-intent-policy",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"main\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"dart\",\"event\":\"listening\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"page\",\"name\":\"/\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"onInsecureSettings\",\"state\":\"detected\",\"details\":[\"exported:com.appsecurity.lab.target.ForwardActivity\",\"exported:com.appsecurity.lab.target.NoRouteActivity\",\"exported:com.appsecurity.lab.target.OrderActivity\",\"exported:com.appsecurity.lab.target.PlainActivity\",\"exported:com.appsecurity.lab.target.PriceProvider\",\"exported:com.appsecurity.lab.target.PriceService\",\"exported:com.appsecurity.lab.target.SelfActivity\",\"exported:com.appsecurity.lab.target.ShareActivity\",\"exportedPath:com.appsecurity.lab.target.PathProvider\",\"undefinedPermission:com.appsecurity.lab.protected.permission.TYPO\",\"normalPermission:com.appsecurity.lab.protected.permission.NORMAL\"]}"
+   ]
+  },
+  {
+   "id": "route-no-initial-route",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"listening\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"page\",\"name\":\"/\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"onInsecureSettings\",\"state\":\"detected\",\"details\":[\"exported:com.appsecurity.lab.target.ForwardActivity\",\"exported:com.appsecurity.lab.target.NoRouteActivity\",\"exported:com.appsecurity.lab.target.OrderActivity\",\"exported:com.appsecurity.lab.target.PlainActivity\",\"exported:com.appsecurity.lab.target.PriceProvider\",\"exported:com.appsecurity.lab.target.PriceService\",\"exported:com.appsecurity.lab.target.SelfActivity\",\"exported:com.appsecurity.lab.target.ShareActivity\",\"exportedPath:com.appsecurity.lab.target.PathProvider\",\"undefinedPermission:com.appsecurity.lab.protected.permission.TYPO\",\"normalPermission:com.appsecurity.lab.protected.permission.NORMAL\"]}"
+   ]
+  },
+  {
+   "id": "event-before-dart",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"main\",\"allowed\":false,\"reasons\":[\"action\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"listening\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"page\",\"name\":\"/\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onInsecureSettings\",\"state\":\"detected\",\"details\":[\"exported:com.appsecurity.lab.target.ForwardActivity\",\"exported:com.appsecurity.lab.target.NoRouteActivity\",\"exported:com.appsecurity.lab.target.OrderActivity\",\"exported:com.appsecurity.lab.target.PlainActivity\",\"exported:com.appsecurity.lab.target.PriceProvider\",\"exported:com.appsecurity.lab.target.PriceService\",\"exported:com.appsecurity.lab.target.SelfActivity\",\"exported:com.appsecurity.lab.target.ShareActivity\",\"exportedPath:com.appsecurity.lab.target.PathProvider\",\"undefinedPermission:com.appsecurity.lab.protected.permission.TYPO\",\"normalPermission:com.appsecurity.lab.protected.permission.NORMAL\"]}"
+   ]
+  },
+  {
+   "id": "event-while-running",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"main\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"dart\",\"event\":\"listening\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"page\",\"name\":\"/\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"onInsecureSettings\",\"state\":\"detected\",\"details\":[\"exported:com.appsecurity.lab.target.ForwardActivity\",\"exported:com.appsecurity.lab.target.NoRouteActivity\",\"exported:com.appsecurity.lab.target.OrderActivity\",\"exported:com.appsecurity.lab.target.PlainActivity\",\"exported:com.appsecurity.lab.target.PriceProvider\",\"exported:com.appsecurity.lab.target.PriceService\",\"exported:com.appsecurity.lab.target.SelfActivity\",\"exported:com.appsecurity.lab.target.ShareActivity\",\"exportedPath:com.appsecurity.lab.target.PathProvider\",\"undefinedPermission:com.appsecurity.lab.protected.permission.TYPO\",\"normalPermission:com.appsecurity.lab.protected.permission.NORMAL\"]}",
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"mainNewIntent\",\"allowed\":false,\"reasons\":[\"action\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\"]}"
+   ]
+  },
+  {
+   "id": "event-limit",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"flood\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"main\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"dart\",\"event\":\"listening\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"page\",\"name\":\"/\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"action\",\"invalidExtra\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onInsecureSettings\",\"state\":\"detected\",\"details\":[\"exported:com.appsecurity.lab.target.ForwardActivity\",\"exported:com.appsecurity.lab.target.NoRouteActivity\",\"exported:com.appsecurity.lab.target.OrderActivity\",\"exported:com.appsecurity.lab.target.PlainActivity\",\"exported:com.appsecurity.lab.target.PriceProvider\",\"exported:com.appsecurity.lab.target.PriceService\",\"exported:com.appsecurity.lab.target.SelfActivity\",\"exported:com.appsecurity.lab.target.ShareActivity\",\"exportedPath:com.appsecurity.lab.target.PathProvider\",\"undefinedPermission:com.appsecurity.lab.protected.permission.TYPO\",\"normalPermission:com.appsecurity.lab.protected.permission.NORMAL\"]}"
+   ]
+  },
+  {
+   "id": "link-implicit",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"main\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"dart\",\"event\":\"listening\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"page\",\"name\":\"/\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"link\",\"kind\":\"deepLink\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onInsecureSettings\",\"state\":\"detected\",\"details\":[\"exported:com.appsecurity.lab.target.ForwardActivity\",\"exported:com.appsecurity.lab.target.NoRouteActivity\",\"exported:com.appsecurity.lab.target.OrderActivity\",\"exported:com.appsecurity.lab.target.PlainActivity\",\"exported:com.appsecurity.lab.target.PriceProvider\",\"exported:com.appsecurity.lab.target.PriceService\",\"exported:com.appsecurity.lab.target.SelfActivity\",\"exported:com.appsecurity.lab.target.ShareActivity\",\"exportedPath:com.appsecurity.lab.target.PathProvider\",\"undefinedPermission:com.appsecurity.lab.protected.permission.TYPO\",\"normalPermission:com.appsecurity.lab.protected.permission.NORMAL\"]}"
+   ]
+  },
+  {
+   "id": "link-valid",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"main\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"dart\",\"event\":\"listening\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"page\",\"name\":\"/\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"link\",\"kind\":\"deepLink\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onInsecureSettings\",\"state\":\"detected\",\"details\":[\"exported:com.appsecurity.lab.target.ForwardActivity\",\"exported:com.appsecurity.lab.target.NoRouteActivity\",\"exported:com.appsecurity.lab.target.OrderActivity\",\"exported:com.appsecurity.lab.target.PlainActivity\",\"exported:com.appsecurity.lab.target.PriceProvider\",\"exported:com.appsecurity.lab.target.PriceService\",\"exported:com.appsecurity.lab.target.SelfActivity\",\"exported:com.appsecurity.lab.target.ShareActivity\",\"exportedPath:com.appsecurity.lab.target.PathProvider\",\"undefinedPermission:com.appsecurity.lab.protected.permission.TYPO\",\"normalPermission:com.appsecurity.lab.protected.permission.NORMAL\"]}"
+   ]
+  },
+  {
+   "id": "link-valid-while-running",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"main\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"dart\",\"event\":\"listening\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"page\",\"name\":\"/\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"onInsecureSettings\",\"state\":\"detected\",\"details\":[\"exported:com.appsecurity.lab.target.ForwardActivity\",\"exported:com.appsecurity.lab.target.NoRouteActivity\",\"exported:com.appsecurity.lab.target.OrderActivity\",\"exported:com.appsecurity.lab.target.PlainActivity\",\"exported:com.appsecurity.lab.target.PriceProvider\",\"exported:com.appsecurity.lab.target.PriceService\",\"exported:com.appsecurity.lab.target.SelfActivity\",\"exported:com.appsecurity.lab.target.ShareActivity\",\"exportedPath:com.appsecurity.lab.target.PathProvider\",\"undefinedPermission:com.appsecurity.lab.protected.permission.TYPO\",\"normalPermission:com.appsecurity.lab.protected.permission.NORMAL\"]}",
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"mainNewIntent\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"dart\",\"event\":\"link\",\"kind\":\"deepLink\",\"allowed\":true,\"reasons\":[]}"
+   ]
+  },
+  {
+   "id": "link-bad-query",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"main\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"dart\",\"event\":\"listening\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"page\",\"name\":\"/\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"link\",\"kind\":\"deepLink\",\"allowed\":false,\"reasons\":[\"invalidParameter\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"deepLink\",\"allowed\":false,\"reasons\":[\"invalidParameter\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onUnsafeDeepLink\",\"kind\":\"deepLink\",\"allowed\":false,\"reasons\":[\"invalidParameter\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onInsecureSettings\",\"state\":\"detected\",\"details\":[\"exported:com.appsecurity.lab.target.ForwardActivity\",\"exported:com.appsecurity.lab.target.NoRouteActivity\",\"exported:com.appsecurity.lab.target.OrderActivity\",\"exported:com.appsecurity.lab.target.PlainActivity\",\"exported:com.appsecurity.lab.target.PriceProvider\",\"exported:com.appsecurity.lab.target.PriceService\",\"exported:com.appsecurity.lab.target.SelfActivity\",\"exported:com.appsecurity.lab.target.ShareActivity\",\"exportedPath:com.appsecurity.lab.target.PathProvider\",\"undefinedPermission:com.appsecurity.lab.protected.permission.TYPO\",\"normalPermission:com.appsecurity.lab.protected.permission.NORMAL\"]}"
+   ]
+  },
+  {
+   "id": "link-bad-host",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"main\",\"allowed\":false,\"reasons\":[\"host\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"listening\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"page\",\"name\":\"/\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"host\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"host\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onInsecureSettings\",\"state\":\"detected\",\"details\":[\"exported:com.appsecurity.lab.target.ForwardActivity\",\"exported:com.appsecurity.lab.target.NoRouteActivity\",\"exported:com.appsecurity.lab.target.OrderActivity\",\"exported:com.appsecurity.lab.target.PlainActivity\",\"exported:com.appsecurity.lab.target.PriceProvider\",\"exported:com.appsecurity.lab.target.PriceService\",\"exported:com.appsecurity.lab.target.SelfActivity\",\"exported:com.appsecurity.lab.target.ShareActivity\",\"exportedPath:com.appsecurity.lab.target.PathProvider\",\"undefinedPermission:com.appsecurity.lab.protected.permission.TYPO\",\"normalPermission:com.appsecurity.lab.protected.permission.NORMAL\"]}"
+   ]
+  },
+  {
+   "id": "link-user-name",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"main\",\"allowed\":false,\"reasons\":[\"userInfo\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"listening\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"page\",\"name\":\"/\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"userInfo\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onSuspiciousExternalRequest\",\"kind\":\"externalRequest\",\"allowed\":false,\"reasons\":[\"userInfo\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onInsecureSettings\",\"state\":\"detected\",\"details\":[\"exported:com.appsecurity.lab.target.ForwardActivity\",\"exported:com.appsecurity.lab.target.NoRouteActivity\",\"exported:com.appsecurity.lab.target.OrderActivity\",\"exported:com.appsecurity.lab.target.PlainActivity\",\"exported:com.appsecurity.lab.target.PriceProvider\",\"exported:com.appsecurity.lab.target.PriceService\",\"exported:com.appsecurity.lab.target.SelfActivity\",\"exported:com.appsecurity.lab.target.ShareActivity\",\"exportedPath:com.appsecurity.lab.target.PathProvider\",\"undefinedPermission:com.appsecurity.lab.protected.permission.TYPO\",\"normalPermission:com.appsecurity.lab.protected.permission.NORMAL\"]}"
+   ]
+  },
+  {
+   "id": "link-dart-only-valid",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"listening\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"page\",\"name\":\"/\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"link\",\"kind\":\"deepLink\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onInsecureSettings\",\"state\":\"detected\",\"details\":[\"exported:com.appsecurity.lab.target.ForwardActivity\",\"exported:com.appsecurity.lab.target.NoRouteActivity\",\"exported:com.appsecurity.lab.target.OrderActivity\",\"exported:com.appsecurity.lab.target.PlainActivity\",\"exported:com.appsecurity.lab.target.PriceProvider\",\"exported:com.appsecurity.lab.target.PriceService\",\"exported:com.appsecurity.lab.target.SelfActivity\",\"exported:com.appsecurity.lab.target.ShareActivity\",\"exportedPath:com.appsecurity.lab.target.PathProvider\",\"undefinedPermission:com.appsecurity.lab.protected.permission.TYPO\",\"normalPermission:com.appsecurity.lab.protected.permission.NORMAL\"]}"
+   ]
+  },
+  {
+   "id": "link-dart-only-host",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"listening\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"page\",\"name\":\"/\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"link\",\"kind\":\"deepLink\",\"allowed\":false,\"reasons\":[\"host\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"deepLink\",\"allowed\":false,\"reasons\":[\"host\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onUnsafeDeepLink\",\"kind\":\"deepLink\",\"allowed\":false,\"reasons\":[\"host\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onInsecureSettings\",\"state\":\"detected\",\"details\":[\"exported:com.appsecurity.lab.target.ForwardActivity\",\"exported:com.appsecurity.lab.target.NoRouteActivity\",\"exported:com.appsecurity.lab.target.OrderActivity\",\"exported:com.appsecurity.lab.target.PlainActivity\",\"exported:com.appsecurity.lab.target.PriceProvider\",\"exported:com.appsecurity.lab.target.PriceService\",\"exported:com.appsecurity.lab.target.SelfActivity\",\"exported:com.appsecurity.lab.target.ShareActivity\",\"exportedPath:com.appsecurity.lab.target.PathProvider\",\"undefinedPermission:com.appsecurity.lab.protected.permission.TYPO\",\"normalPermission:com.appsecurity.lab.protected.permission.NORMAL\"]}"
+   ]
+  },
+  {
+   "id": "link-dart-only-dots",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"listening\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"page\",\"name\":\"/\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"link\",\"kind\":\"deepLink\",\"allowed\":false,\"reasons\":[\"malformed\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"deepLink\",\"allowed\":false,\"reasons\":[\"malformed\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onUnsafeDeepLink\",\"kind\":\"deepLink\",\"allowed\":false,\"reasons\":[\"malformed\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onInsecureSettings\",\"state\":\"detected\",\"details\":[\"exported:com.appsecurity.lab.target.ForwardActivity\",\"exported:com.appsecurity.lab.target.NoRouteActivity\",\"exported:com.appsecurity.lab.target.OrderActivity\",\"exported:com.appsecurity.lab.target.PlainActivity\",\"exported:com.appsecurity.lab.target.PriceProvider\",\"exported:com.appsecurity.lab.target.PriceService\",\"exported:com.appsecurity.lab.target.SelfActivity\",\"exported:com.appsecurity.lab.target.ShareActivity\",\"exportedPath:com.appsecurity.lab.target.PathProvider\",\"undefinedPermission:com.appsecurity.lab.protected.permission.TYPO\",\"normalPermission:com.appsecurity.lab.protected.permission.NORMAL\"]}"
+   ]
+  },
+  {
+   "id": "link-dart-only-parameter",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"listening\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"page\",\"name\":\"/\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"link\",\"kind\":\"deepLink\",\"allowed\":false,\"reasons\":[\"unknownParameter\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"stream\",\"kind\":\"deepLink\",\"allowed\":false,\"reasons\":[\"unknownParameter\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onUnsafeDeepLink\",\"kind\":\"deepLink\",\"allowed\":false,\"reasons\":[\"unknownParameter\"]}",
+    "LAB {\"from\":\"dart\",\"event\":\"onInsecureSettings\",\"state\":\"detected\",\"details\":[\"exported:com.appsecurity.lab.target.ForwardActivity\",\"exported:com.appsecurity.lab.target.NoRouteActivity\",\"exported:com.appsecurity.lab.target.OrderActivity\",\"exported:com.appsecurity.lab.target.PlainActivity\",\"exported:com.appsecurity.lab.target.PriceProvider\",\"exported:com.appsecurity.lab.target.PriceService\",\"exported:com.appsecurity.lab.target.SelfActivity\",\"exported:com.appsecurity.lab.target.ShareActivity\",\"exportedPath:com.appsecurity.lab.target.PathProvider\",\"undefinedPermission:com.appsecurity.lab.protected.permission.TYPO\",\"normalPermission:com.appsecurity.lab.protected.permission.NORMAL\"]}"
+   ]
+  },
+  {
+   "id": "service-trusted",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"onBind-trusted\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":true}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"binder-trusted\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"companion\",\"event\":\"answer\",\"entry\":\"binder\",\"result\":\"42\"}"
+   ]
+  },
+  {
+   "id": "service-other-certificate",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"onBind-wrongHash\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":true}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"binder-wrongHash\",\"allowed\":false,\"reasons\":[\"caller\"]}",
+    "LAB {\"from\":\"companion\",\"event\":\"answer\",\"entry\":\"binder\",\"result\":\"SecurityException\"}"
+   ]
+  },
+  {
+   "id": "service-other-name",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"onBind-wrongName\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":true}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"binder-wrongName\",\"allowed\":false,\"reasons\":[\"caller\"]}",
+    "LAB {\"from\":\"companion\",\"event\":\"answer\",\"entry\":\"binder\",\"result\":\"SecurityException\"}"
+   ]
+  },
+  {
+   "id": "messenger-trusted",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"onBind-trusted\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":true}",
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"handleMessage-trusted\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":true}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"messenger-trusted\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"companion\",\"event\":\"answer\",\"entry\":\"messenger\",\"result\":\"42\"}"
+   ]
+  },
+  {
+   "id": "messenger-other-certificate",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"onBind-wrongHash\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":true}",
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"handleMessage-wrongHash\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":true}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"messenger-wrongHash\",\"allowed\":false,\"reasons\":[\"caller\"]}",
+    "LAB {\"from\":\"companion\",\"event\":\"answer\",\"entry\":\"messenger\",\"result\":\"0\"}"
+   ]
+  },
+  {
+   "id": "own-process",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"ownMainThread\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":true}",
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"ownThread\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":false}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"ownCheckUid\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"ownHandlerThread\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":true}"
+   ]
+  },
+  {
+   "id": "check-on-plain-thread",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"ownMainThread\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":true}",
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"ownThread\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":false}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"ownCheckUid\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"ownHandlerThread\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":true}"
+   ]
+  },
+  {
+   "id": "check-on-main-thread",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"ownMainThread\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":true}",
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"ownThread\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":false}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"ownCheckUid\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"ownHandlerThread\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":true}"
+   ]
+  },
+  {
+   "id": "check-on-handler-thread",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"ownMainThread\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":true}",
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"ownThread\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":false}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"ownCheckUid\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"ownHandlerThread\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":true}"
+   ]
+  },
+  {
+   "id": "check-in-onbind",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"onBind-wrongHash\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":true}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"binder-wrongHash\",\"allowed\":false,\"reasons\":[\"caller\"]}",
+    "LAB {\"from\":\"companion\",\"event\":\"answer\",\"entry\":\"binder\",\"result\":\"SecurityException\"}"
+   ]
+  },
+  {
+   "id": "check-in-messenger",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"onBind-wrongHash\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":true}",
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"handleMessage-wrongHash\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":true}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"messenger-wrongHash\",\"allowed\":false,\"reasons\":[\"caller\"]}",
+    "LAB {\"from\":\"companion\",\"event\":\"answer\",\"entry\":\"messenger\",\"result\":\"0\"}"
+   ]
+  },
+  {
+   "id": "provider-trusted",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"provider-trusted\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"companion\",\"event\":\"answer\",\"entry\":\"query\",\"result\":\"1 row\"}"
+   ]
+  },
+  {
+   "id": "provider-other-certificate",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"provider-wrongHash\",\"allowed\":false,\"reasons\":[\"caller\"]}",
+    "LAB {\"from\":\"companion\",\"event\":\"answer\",\"entry\":\"query\",\"result\":\"SecurityException\"}"
+   ]
+  },
+  {
+   "id": "provider-own-process",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"provider-wrongHash\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"protected\",\"event\":\"answer\",\"entry\":\"ownProvider\",\"rows\":1}"
+   ]
+  },
+  {
+   "id": "provider-file",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"provider-trusted\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"companion\",\"event\":\"answer\",\"entry\":\"read\",\"result\":\"sample price\"}"
+   ]
+  },
+  {
+   "id": "provider-file-outside",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"provider-trusted\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"companion\",\"event\":\"answer\",\"entry\":\"read\",\"result\":\"FileNotFoundException\"}"
+   ]
+  },
+  {
+   "id": "broadcast-own",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"broadcast\",\"entry\":\"internal\",\"count\":7}",
+    "LAB {\"from\":\"protected\",\"event\":\"broadcast\",\"entry\":\"open\",\"count\":7}"
+   ]
+  },
+  {
+   "id": "broadcast-own-bad",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"broadcast\",\"entry\":\"open\",\"count\":9999}"
+   ]
+  },
+  {
+   "id": "broadcast-companion",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"protected\",\"event\":\"check\",\"entry\":\"onBind-trusted\",\"allowed\":false,\"namesOwnProcess\":true,\"hasLooper\":true}",
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"broadcast\",\"entry\":\"open\",\"count\":5}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"binder-trusted\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"companion\",\"event\":\"answer\",\"entry\":\"binder\",\"result\":\"42\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"broadcast\",\"entry\":\"internal\",\"count\":7}",
+    "LAB {\"from\":\"protected\",\"event\":\"broadcast\",\"entry\":\"open\",\"count\":7}"
+   ]
+  },
+  {
+   "id": "settings-real-manifest",
+   "result": "pass",
+   "why": "as expected",
+   "evidence": [
+    "LAB {\"from\":\"companion\",\"event\":\"sent\"}",
+    "LAB {\"from\":\"protected\",\"event\":\"decision\",\"entry\":\"main\",\"allowed\":true,\"reasons\":[]}",
+    "LAB {\"from\":\"dart\",\"event\":\"listening\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"page\",\"name\":\"/\"}",
+    "LAB {\"from\":\"dart\",\"event\":\"onInsecureSettings\",\"state\":\"detected\",\"details\":[\"exported:com.appsecurity.lab.target.ForwardActivity\",\"exported:com.appsecurity.lab.target.NoRouteActivity\",\"exported:com.appsecurity.lab.target.OrderActivity\",\"exported:com.appsecurity.lab.target.PlainActivity\",\"exported:com.appsecurity.lab.target.PriceProvider\",\"exported:com.appsecurity.lab.target.PriceService\",\"exported:com.appsecurity.lab.target.SelfActivity\",\"exported:com.appsecurity.lab.target.ShareActivity\",\"exportedPath:com.appsecurity.lab.target.PathProvider\",\"undefinedPermission:com.appsecurity.lab.protected.permission.TYPO\",\"normalPermission:com.appsecurity.lab.protected.permission.NORMAL\"]}"
+   ]
+  }
+ ]
+}

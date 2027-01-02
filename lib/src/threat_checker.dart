@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
+import 'access_risk.dart';
 import 'malware_scan.dart';
 import 'platform/security_platform.dart';
 import 'security_config.dart';
@@ -25,13 +28,14 @@ class ThreatChecker {
   SecurityConfig _config = SecurityConfig();
   ServerVerifier? _server;
   final _warned = <SecurityThreat>{};
+  final _accessRisks = StreamController<AccessRiskReport>.broadcast();
 
   set config(SecurityConfig config) {
     final settings = config.serverVerification;
     // The same object keeps what the server said, so a bad verdict stays.
     if (_server == null || !identical(settings, _config.serverVerification)) {
       _server = settings != null && settings.isOnThisPlatform
-          ? ServerVerifier(_platform, settings)
+          ? _verifier(settings)
           : null;
     }
     _config = config;
@@ -41,6 +45,31 @@ class ThreatChecker {
       monitor.refresh(isOutdated: true);
     }
   }
+
+  ServerVerifier _verifier(ServerVerification settings) {
+    late final ServerVerifier server;
+    return server = ServerVerifier(
+      _platform,
+      settings,
+      onAccessRisk: (report) {
+        // A late answer can belong to an old configuration.
+        if (identical(server, _server)) _accessRisks.add(report);
+      },
+    );
+  }
+
+  /// What the newest verdict of the server said about other apps.
+  AccessRiskReport get accessRisk =>
+      _server?.accessRisk ?? const AccessRiskReport.noAnswer();
+
+  /// Every change of [accessRisk] that a request to the server causes. Listening
+  /// does not ask the server.
+  Stream<AccessRiskReport> get onAccessRisk => _accessRisks.stream;
+
+  /// Asks the server now, for a sensitive action. Without a server there is no
+  /// answer.
+  Future<AccessRiskReport> checkAccessRisk() async =>
+      await _server?.checkAccessRisk() ?? const AccessRiskReport.noAnswer();
 
   /// Runs the checks that someone listens to again.
   void recheck() {
@@ -53,6 +82,9 @@ class ThreatChecker {
 
   /// Whether the app named the checks itself.
   bool get hasOwnChoice => _config.threats != null;
+
+  /// Also true if it is only set up for the other platform.
+  bool get hasServer => _config.serverVerification != null;
 
   MalwareRules? get malwareRules => _config.malwareRules;
 

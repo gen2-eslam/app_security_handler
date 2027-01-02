@@ -36,18 +36,21 @@ control**, and nobody has certified this package.
 |---|---|---|
 | RESILIENCE-1 | 0051, 0053, 0052 | `root`, `emulator`, `multiInstance` |
 | RESILIENCE-1 | 0054, 0056 | `bootloader`, [server verification](server_verification.md) |
-| RESILIENCE-1 | 0055 | [`scanForMalware`](malware_scan.md) |
+| RESILIENCE-2 | 0055 | [`scanForMalware`](malware_scan.md) |
 | RESILIENCE-2 | 0056 | `appIntegrity`, `unofficialStore`, server verification |
 | RESILIENCE-3 | 0059 | `obfuscationIssues`, and building with `--obfuscate` |
-| RESILIENCE-4 | 0058, 0065, 0064, 0063 | `hooks`, `debugger` |
-| PLATFORM-3 | 0038, 0039, 0040, 0031 | `SensitivePage`, `setOverlayBlocking`, `setScreenControlBlocking`, `untrustedKeyboard` |
+| RESILIENCE-2 | 0058 | `hooks`, `memoryTampering` |
+| RESILIENCE-4 | 0065, 0064, 0063 | `hooks`, `debugger` |
+| PLATFORM-3 | 0038, 0039, 0040 | `SensitivePage`, `setOverlayBlocking`, `setScreenControlBlocking`, `untrustedAccessibility` |
+| PLATFORM-1 | 0031 | `setThirdPartyKeyboardBlocking`, `untrustedKeyboard` |
 | PLATFORM-1, NETWORK-1 | 0018, 0026 | `insecureSettings` |
 | NETWORK-1 | 0027 | `trafficInterception` |
 | NETWORK-2 | 0028 | [`pinnedHttpClient`](certificate_pinning.md) |
 | CODE-1 | 0041 | `outdatedSystem` |
 | AUTH, STORAGE | 0017, 0030 | `passcodeNotSet`, `copySensitive` |
 
-Who has to do what is in the [requirements mapping](evaluate/execution/04-owasp-mapping.md).
+Who has to do what is in the [requirements mapping](evaluate/execution/04-owasp-mapping.md), and for links,
+web views and other apps in [its second part](evaluate/inter_app_security/04-owasp-mapping.md).
 
 OWASP still changes the numbers of the weaknesses, so look them up before you use them in a report.
 

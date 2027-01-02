@@ -81,6 +81,7 @@ internal class ThreatChecks(
                 listOf(
                     RootDetector(probe, isInstalled, Build.TAGS),
                     HookDetector(probe, name),
+                    MemoryDetector(probe),
                     DebuggerDetector(
                         probe,
                         context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0,

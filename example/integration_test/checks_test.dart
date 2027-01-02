@@ -49,6 +49,9 @@ void main() {
       SecurityThreat.hooks,
     );
     expect(hooks.state, ThreatState.notDetected, reason: '${hooks.details}');
+    final memory = await AppSecurityHandler.instance.checkMemoryIntegrity();
+    expect(memory.state, ThreatState.notDetected, reason: '$memory');
+    expect(memory.isComplete, isTrue, reason: '$memory');
   });
 
   testWidgets('initialize reports the same results to the callbacks', (

@@ -98,6 +98,8 @@ const paymentPolicy = RiskPolicy(
     SecurityThreat.hooks: RiskOutcome.deny,
     SecurityThreat.appIntegrity: RiskOutcome.deny,
     SecurityThreat.debugger: RiskOutcome.deny,
+    // Some honest SDKs change functions too, so this asks for a second proof.
+    SecurityThreat.memoryTampering: RiskOutcome.verify,
   },
   required: {SecurityThreat.root, SecurityThreat.hooks},
   // The server asks for a second proof of who the user is.
@@ -106,7 +108,11 @@ const paymentPolicy = RiskPolicy(
 );
 
 /// What is checked again right before a payment.
-const paymentChecks = {...lockOn, SecurityThreat.debugger};
+const paymentChecks = {
+  ...lockOn,
+  SecurityThreat.debugger,
+  SecurityThreat.memoryTampering,
+};
 
 /// Asks the user first. Honest users can have all of these.
 const warnings = {
@@ -136,6 +142,8 @@ class SecurityMonitor extends ChangeNotifier {
       isReady = true;
       notifyListeners();
     },
+    // Often an old link, so it is only recorded.
+    onUnsafeDeepLink: (decision) => debugPrint('Refused: $decision'),
     onError: (error) => debugPrint('A check failed: $error'),
   );
 
@@ -157,6 +165,21 @@ class SecurityMonitor extends ChangeNotifier {
     return paymentPolicy.evaluate(Map.fromIterables(threats, results));
   }
 }
+
+/// The links that the app opens. TODO: put in your own host and pages.
+final links = DeepLinkPolicy(
+  schemes: {'https'},
+  hosts: {'pay.example.com'},
+  paths: {'/orders/:id'},
+);
+
+/// The path that a link may open, or null. TODO: call it with the text from your link
+/// package. A link never confirms a payment: the user does. See
+/// doc/deep_link_security.md.
+String? pathOfLink(String link) =>
+    security.validateDeepLinkText(link, policy: links).isAllowed
+    ? Uri.parse(link).path
+    : null;
 
 /// Problems of your build, and not of the user.
 Future<void> printInsecureSettings() async {

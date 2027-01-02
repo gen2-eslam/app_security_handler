@@ -272,7 +272,7 @@ security.configure(SecurityConfig(
 `checkThreat` and `onThreat` run any check you ask for, also one that is not in
 `threats`.
 
-`recheckInterval` repeats only root, hooks, debugger, ADB, Wi-Fi, location, automation,
+`recheckInterval` repeats only root, hooks, changed memory, debugger, ADB, Wi-Fi, location, automation,
 traffic interception, keyboard and accessibility services, only while someone listens and
 the app is open. The hook check reads the app's code in memory, so do not repeat it every second
 or two.
@@ -289,6 +289,7 @@ to sign in again first.
 |---|---|---|---|---|---|
 | [`root`](#root) | Yes | Yes | Yes | Yes | Yes |
 | [`hooks`](#hooks) | Yes | Yes | Yes | Yes | |
+| [`memoryTampering`](#memorytampering) | Yes | Yes | | Yes | |
 | [`debugger`](#debugger) | Yes | Yes | Yes | Yes | |
 | [`emulator`](#emulator) | Yes | Yes | Yes | | Yes |
 | [`appIntegrity`](#appintegrity) | Yes | Yes | Yes | | Yes |
@@ -391,6 +392,27 @@ A hooking framework such as Frida or LSPosed is inside the app, or code was chan
 
 Some SDKs change system code themselves. Test your release build on real devices before you
 lock because of it.
+
+### `memoryTampering`
+
+The app's own code, or a table that leads to it, was changed in memory, or lost its protection.
+It is not in `standard`. [Memory integrity](memory_integrity.md) explains it, and how it differs from
+`hooks`.
+
+| `details` | Platform | Meaning |
+|---|---|---|
+| `code:<library>` | Both | Code in memory differs from its file, or on iOS was written to |
+| `writableCode:<library>` | Both | The code of a library can be written to |
+| `table:<name>` | Both | A function table leads to other code |
+| `method:<class>.<name>` | Both | A watched method leads to other code |
+| `import:<name>` | Both | A system function that this package needs leads somewhere else |
+| `hidden:<library>` | Both | A library runs that the system's list does not have |
+| `library:memory` | Android | A library without a file. Weak: alone it is no detection |
+| `writableTable:<library>` | Both | A read-only table can be written to. Weak |
+| `code:generated` | iOS | Code made in memory. Weak |
+| `unchecked:<reason>` | Both | Something was found, and another part could not be checked |
+
+`unknown` has `noMemoryMap`, `noCodeCheck`, `uncheckedCode:<library>` or `noLibraryList`, as `hooks` does.
 
 ### `debugger`
 
@@ -596,12 +618,20 @@ assert(settings.state != ThreatState.detected, '${settings.details}');
 
 | `details` | Platform | Meaning | Fix |
 |---|---|---|---|
-| `backup` | Android | The app's data can be in a backup | `android:allowBackup="false"` |
+| `backup` | Android | The app's data can be in a backup | `android:allowBackup="false"`. Since Android 12 some phones still copy the data to a new phone: `dataExtractionRules` stops that |
 | `http` | Both | Plain http is allowed everywhere | Remove `usesCleartextTraffic` or `cleartextTrafficPermitted`, or `NSAllowsArbitraryLoads` on iOS |
 | `http:web`, `http:media`, `http:<domain>` | iOS | Plain http is allowed in web views, for media or for a domain | Remove the exception |
 | `tls:<domain>` | iOS | TLS 1.0 or 1.1, which are broken, are allowed for a domain | Remove `NSExceptionMinimumTLSVersion` |
 | `exported:<class>` | Android | Every other app can open this part of yours. A permission of the level `normal` does not help, because Android gives it to every app | `android:exported="false"`, or a permission of the level `signature` |
+| `exportedPath:<class>` | Android | A provider is protected, but some of its paths have a permission that every app can get | A permission of the level `signature` for these paths |
+| `undefinedPermission:<name>` | Android | A part of the app needs a permission with the app's own name that nobody defines. Another app can define it | Define it with the level `signature` |
+| `normalPermission:<name>` | Android | The app defines a permission that every app gets | `android:protectionLevel="signature"` |
+| `forwardSecrecy:<domain>` | iOS | Old traffic can be read by someone who gets the server's key later | Remove `NSExceptionRequiresForwardSecrecy` |
 | `fileSharing` | iOS | A computer can read the app's Documents folder | Remove `UIFileSharingEnabled` |
+| `fileSharing:otherApps` | iOS | The user can also open that folder in other apps | Remove `LSSupportsOpeningDocumentsInPlace` or `UISupportsDocumentBrowser` |
+
+The [application security audit](application_security_audit.md) finds more, and while you build. It reads the
+settings on your computer and also names the line to fix.
 
 If you need a setting, copy its text to `acceptedSettings` in `SecurityConfig`, for example
 `acceptedSettings: ['backup']` if you exclude your secrets from the backup with

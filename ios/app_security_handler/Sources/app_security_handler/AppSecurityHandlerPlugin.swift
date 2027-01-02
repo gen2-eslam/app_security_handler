@@ -8,6 +8,7 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
   // Register new screen protections in ScreenProtections.
   private let protections = ScreenProtections()
   private let threats = ThreatChecks()
+  private let rejectedRequests = RejectedRequestStream()
   @MainActor private lazy var appAttest = AppAttest()
 
   init(detectors: [ThreatDetector]) {
@@ -38,6 +39,10 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
     FlutterEventChannel(
       name: "\(channelName)/screenRecording", binaryMessenger: registrar.messenger()
     ).setStreamHandler(ScreenRecordingDetector())
+
+    FlutterEventChannel(
+      name: "\(channelName)/rejected_requests", binaryMessenger: registrar.messenger()
+    ).setStreamHandler(plugin.rejectedRequests)
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -118,6 +123,7 @@ public class AppSecurityHandlerPlugin: NSObject, FlutterPlugin {
 
   public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
     protections.turnOffAll()
+    rejectedRequests.stop()
   }
 }
 

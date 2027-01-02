@@ -4,6 +4,7 @@ import '../call_state.dart';
 import '../dev_mode_status.dart';
 import '../malware_scan.dart';
 import '../passcode_status.dart';
+import '../request_decision.dart';
 import '../screen_protection.dart';
 import '../screen_recording_status.dart';
 import '../screenshot_event.dart';
@@ -63,6 +64,9 @@ abstract interface class SecurityPlatform {
   Future<Uint8List?> appIcon(String packageName);
 
   Stream<CallState> get onOngoingCall;
+
+  /// What the app's own native code rejected.
+  Stream<RequestDecision> get onRejectedRequest;
 
   /// iOS removes the text itself after [clearAfter].
   Future<void> copySensitive(String text, Duration clearAfter);

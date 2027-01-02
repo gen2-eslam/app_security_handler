@@ -30,8 +30,11 @@ jobs:
           git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/flutter/bin/flutter" pub get
-      - run: dart format --output=none --set-exit-if-changed lib test tool example/lib example/integration_test
+      - run: dart format --output=none --set-exit-if-changed lib test tool bin security_lab example/lib example/integration_test
       - run: flutter analyze
+      - name: The app of the security testing lab
+        working-directory: security_lab/protected_app
+        run: flutter pub get && flutter analyze
       - run: flutter test --timeout 60s
       - name: The package is ready to publish
         run: flutter pub publish --dry-run
@@ -68,6 +71,14 @@ jobs:
       - name: Build a release APK, signed with a debug key
         working-directory: example
         run: flutter build apk --release
+      - name: Audit the settings of the example
+        working-directory: example
+        run: dart run app_security_handler:audit --platform android --config ../tool/example_audit.json
+      - name: The native code on its own, with made-up memory lists
+        run: |
+          clang++ -std=c++17 -Wall -Wextra -Werror -fno-sanitize-recover=all -fsanitize=address,undefined \
+            -I android/src/main/cpp android/src/test/cpp/memory_map_test.cpp -o "$RUNNER_TEMP/memory_map_test"
+          "$RUNNER_TEMP/memory_map_test"
       - name: Unit tests
         working-directory: example/android
         run: ./gradlew :app_security_handler:testDebugUnitTest

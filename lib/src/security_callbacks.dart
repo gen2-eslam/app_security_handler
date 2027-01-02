@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'access_risk.dart';
 import 'malware_scan.dart';
+import 'request_decision.dart';
 import 'security_event.dart';
 import 'security_threat.dart';
 
@@ -195,6 +197,7 @@ class SecurityCallbacks {
     this.onBiometricsChanged,
     this.onPasscodeNotSet,
     this.onHookDetected,
+    this.onMemoryTamperingDetected,
     this.onDebuggerDetected,
     this.onAutomationDetected,
     this.onMultiInstanceDetected,
@@ -212,6 +215,15 @@ class SecurityCallbacks {
     this.onScreenshot,
     this.onScreenRecordingChanged,
     this.onOngoingCallChanged,
+    this.onDeviceControlRisk,
+    this.onScreenCaptureRisk,
+    this.onOverlayRisk,
+    this.onPlayProtectRisk,
+    this.onUnsafeDeepLink,
+    this.onUnsafeWebViewNavigation,
+    this.onUnsafeWebViewMessage,
+    this.onSuspiciousExternalRequest,
+    this.onUntrustedCaller,
     this.onThreatDetected,
     this.onThreatResolved,
     this.onUnknown,
@@ -265,6 +277,10 @@ class SecurityCallbacks {
 
   /// [SecurityThreat.hooks], also for code that was changed in memory.
   final SecurityCallback<SecurityUpdate>? onHookDetected;
+
+  /// [SecurityThreat.memoryTampering]. The same change often also calls
+  /// [onHookDetected]. `MemoryIntegrityReport.of(update.status)` has the findings.
+  final SecurityCallback<SecurityUpdate>? onMemoryTamperingDetected;
 
   /// [SecurityThreat.debugger].
   final SecurityCallback<SecurityUpdate>? onDebuggerDetected;
@@ -320,6 +336,41 @@ class SecurityCallbacks {
   final SecurityCallback<SecurityUpdate<OngoingCallEvent>>?
   onOngoingCallChanged;
 
+  /// Another Android app could control the device, as your server read it from
+  /// Google's proof. Like the next three, it is no threat and no proof of an attack:
+  /// honest remote support can cause it. It needs `serverVerification`, and a server
+  /// that sends `accessRisk`. See `doc/app_access_risk.md`.
+  ///
+  /// It is called once, until a newer proof does not have it any more.
+  final SecurityCallback<AccessRiskReport>? onDeviceControlRisk;
+
+  /// Another Android app could see the screen.
+  final SecurityCallback<AccessRiskReport>? onScreenCaptureRisk;
+
+  /// Another Android app could draw over the app.
+  final SecurityCallback<AccessRiskReport>? onOverlayRisk;
+
+  /// Play Protect found harmful apps. Not called if it is only turned off.
+  final SecurityCallback<AccessRiskReport>? onPlayProtectRisk;
+
+  /// `validateDeepLink`, or the app's own iOS code, rejected a link. Like the next four, it says nothing about
+  /// the device and is no proof of an attack, so it does not call
+  /// [onThreatDetected] or [onSecurityEvent].
+  final SecurityCallback<RequestDecision>? onUnsafeDeepLink;
+
+  /// `validateWebViewNavigation`, or the app's own iOS code, rejected an address.
+  final SecurityCallback<RequestDecision>? onUnsafeWebViewNavigation;
+
+  /// `validateWebViewMessage`, or the app's own iOS code, rejected a message.
+  final SecurityCallback<RequestDecision>? onUnsafeWebViewMessage;
+
+  /// The app's own Android code rejected an intent or a broadcast, and gave the
+  /// decision of `IntentPolicy` to `RejectedRequests.report`.
+  final SecurityCallback<RequestDecision>? onSuspiciousExternalRequest;
+
+  /// The same for another app that `CallerPolicy` rejected.
+  final SecurityCallback<RequestDecision>? onUntrustedCaller;
+
   /// For each threat that is found.
   final SecurityCallback<SecurityUpdate>? onThreatDetected;
 
@@ -372,6 +423,34 @@ class SecurityCallbacks {
     if (every != null) yield () => every(update);
   }
 
+  /// Whether the app wants to know about rejected requests.
+  @internal
+  bool get hasRequestCallback =>
+      RequestKind.values.any((kind) => requestCallback(kind) != null);
+
+  @internal
+  bool get hasRiskCallback =>
+      AccessRiskKind.values.any((kind) => riskCallback(kind) != null);
+
+  @internal
+  SecurityCallback<AccessRiskReport>? riskCallback(AccessRiskKind kind) =>
+      switch (kind) {
+        AccessRiskKind.control => onDeviceControlRisk,
+        AccessRiskKind.capture => onScreenCaptureRisk,
+        AccessRiskKind.overlay => onOverlayRisk,
+        AccessRiskKind.playProtect => onPlayProtectRisk,
+      };
+
+  @internal
+  SecurityCallback<RequestDecision>? requestCallback(RequestKind kind) =>
+      switch (kind) {
+        RequestKind.deepLink => onUnsafeDeepLink,
+        RequestKind.webNavigation => onUnsafeWebViewNavigation,
+        RequestKind.webMessage => onUnsafeWebViewMessage,
+        RequestKind.externalRequest => onSuspiciousExternalRequest,
+        RequestKind.caller => onUntrustedCaller,
+      };
+
   FutureOr<void> Function()? _call(SecurityUpdate update) {
     FutureOr<void> Function()? typed<E extends SecurityEvent>(
       SecurityCallback<SecurityUpdate<E>>? callback,
@@ -394,6 +473,7 @@ class SecurityCallbacks {
       SecurityThreat.emulator =>
         isIos ? onSimulatorDetected : onEmulatorDetected,
       SecurityThreat.hooks => onHookDetected,
+      SecurityThreat.memoryTampering => onMemoryTamperingDetected,
       SecurityThreat.debugger => onDebuggerDetected,
       SecurityThreat.appIntegrity => onAppIntegrityFailed,
       SecurityThreat.unofficialStore => onUnofficialStoreDetected,

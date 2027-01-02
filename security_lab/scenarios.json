@@ -1,0 +1,1083 @@
+{
+ "about": "What the lab checks. seen: each line must appear. notSeen: none may. Lists are compared without order; details+ must be in the list, details- must not.",
+ "scenarios": [
+  {
+   "id": "intent-valid",
+   "kind": "positive",
+   "requirement": "A valid intent is accepted",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:order"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "order", "allowed": true, "reasons": []}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "intent-valid-optional-extra",
+   "kind": "positive",
+   "requirement": "A named optional extra is accepted",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:orderNote"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "order", "allowed": true, "reasons": []}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "intent-unknown-action",
+   "kind": "negative",
+   "requirement": "Another action is rejected",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:orderAction"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "order", "allowed": false, "reasons": ["action"]}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "intent-unknown-extra",
+   "kind": "negative",
+   "requirement": "An extra that is not named is rejected",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:orderUnknownExtra"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "order", "allowed": false, "reasons": ["unknownExtra"]}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "intent-wrong-type",
+   "kind": "negative",
+   "requirement": "An extra of another type is rejected",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:orderWrongType"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "order", "allowed": false, "reasons": ["invalidExtra"]}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "intent-out-of-range",
+   "kind": "negative",
+   "requirement": "A number outside the range is rejected",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:orderRange"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "order", "allowed": false, "reasons": ["invalidExtra"]}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "intent-long-text",
+   "kind": "negative",
+   "requirement": "A text that is too long is rejected",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:orderLongNote"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "order", "allowed": false, "reasons": ["invalidExtra"]}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "intent-parcelable-in-named-extra",
+   "kind": "negative",
+   "requirement": "An object of a class that the app does not have is rejected without a crash",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:orderParcel"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "order", "allowed": false, "reasons": ["malformed"]}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "intent-parcelable-in-other-extra",
+   "kind": "negative",
+   "requirement": "The same in an extra that is not named",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:orderUnknownParcel"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "order", "allowed": false, "reasons": ["unknownExtra"]}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "intent-grant-flag",
+   "kind": "negative",
+   "requirement": "A flag that gives access to a file is rejected",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:orderGrant"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "order", "allowed": false, "reasons": ["uriPermission"]}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "intent-selector",
+   "kind": "negative",
+   "requirement": "A selector is rejected",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:orderSelector"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "order", "allowed": false, "reasons": ["component"]}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "intent-foreign-package",
+   "kind": "negative",
+   "requirement": "An intent that names another package is rejected",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:orderPackage"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "order", "allowed": false, "reasons": ["component"]}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "sender-shared",
+   "kind": "positive",
+   "requirement": "Since Android 14 a sender that shows who it is can be checked (isFromPartner)",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 34, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:orderShareIdentity"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "sender", "entry": "order", "allowed": true, "reasons": []}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "sender-not-shared",
+   "kind": "negative",
+   "requirement": "A sender that does not show who it is stays unknown",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:order"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "sender", "entry": "order", "allowed": false, "reasons": ["callerUnknown"]}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "internal-from-own-app",
+   "kind": "control",
+   "requirement": "The app itself can open its activity that is not exported",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["self:internal"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "opened", "entry": "internal"}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "internal-from-companion",
+   "kind": "negative",
+   "requirement": "Android refuses it to another app",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:internal"],
+   "expected": {
+    "seen": [
+     {"from": "companion", "event": "refused", "error": "SecurityException"}
+    ],
+    "notSeen": [
+     {"from": "protected", "event": "opened", "entry": "internal"}
+    ]
+   }
+  },
+  {
+   "id": "forward-valid",
+   "kind": "positive",
+   "requirement": "A valid intent in an intent is forwarded",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:nextOrder"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "outer", "allowed": true, "reasons": []},
+     {"from": "protected", "event": "decision", "entry": "forward", "allowed": true, "reasons": []},
+     {"from": "protected", "event": "decision", "entry": "order", "allowed": true, "reasons": []}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "forward-to-internal",
+   "kind": "negative",
+   "requirement": "forward refuses an activity that is not exported, also if it is a target",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:nextInternal"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "outer", "allowed": true, "reasons": []},
+     {"from": "protected", "event": "decision", "entry": "forward", "allowed": false, "reasons": ["component"]}
+    ],
+    "notSeen": [
+     {"from": "protected", "event": "opened", "entry": "internal"},
+     {"from": "protected", "event": "started", "entry": "forward"}
+    ]
+   }
+  },
+  {
+   "id": "forward-to-other-app",
+   "kind": "negative",
+   "requirement": "forward refuses an activity that is no target",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:nextForeign"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "outer", "allowed": true, "reasons": []},
+     {"from": "protected", "event": "decision", "entry": "forward", "allowed": false, "reasons": ["component"]}
+    ],
+    "notSeen": [
+     {"from": "companion", "event": "received"}
+    ]
+   }
+  },
+  {
+   "id": "forward-grant-flag",
+   "kind": "negative",
+   "requirement": "forward refuses an intent that gives access to a file",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:nextGrant"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "outer", "allowed": true, "reasons": []},
+     {"from": "protected", "event": "decision", "entry": "forward", "allowed": false, "reasons": ["uriPermission"]}
+    ],
+    "notSeen": [
+     {"from": "protected", "event": "started", "entry": "forward"}
+    ]
+   }
+  },
+  {
+   "id": "forward-not-an-intent",
+   "kind": "negative",
+   "requirement": "Another object in place of the intent is rejected",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:nextNotAnIntent"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "outer", "allowed": false, "reasons": ["invalidExtra"]}
+    ],
+    "notSeen": [
+     {"from": "protected", "event": "started", "entry": "forward"}
+    ]
+   }
+  },
+  {
+   "id": "forward-file-other-action",
+   "kind": "negative",
+   "requirement": "With another action than SEND, a forwarded file address gives no access",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:nextShowFile"],
+   "expected": {
+    "seen": [
+     {"from": "companion", "event": "answer", "entry": "read", "result": "SecurityException"},
+     {"from": "protected", "event": "decision", "entry": "forward", "allowed": true, "reasons": []},
+     {"from": "protected", "event": "started", "entry": "forward", "before": false, "after": false},
+     {"from": "companion", "event": "received", "grant": false},
+     {"from": "companion", "event": "answer", "entry": "readForwarded", "result": "SecurityException"}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "forward-file-send",
+   "kind": "positive",
+   "requirement": "With ACTION_SEND, Android itself adds the access when the app starts the forwarded intent",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:nextSendFile"],
+   "expected": {
+    "seen": [
+     {"from": "companion", "event": "answer", "entry": "read", "result": "SecurityException"},
+     {"from": "protected", "event": "decision", "entry": "forward", "allowed": true, "reasons": []},
+     {"from": "protected", "event": "started", "entry": "forward", "before": false, "after": true},
+     {"from": "companion", "event": "received", "grant": true},
+     {"from": "companion", "event": "answer", "entry": "readForwarded", "result": "sample secret"}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "share-file-of-companion",
+   "kind": "positive",
+   "requirement": "A file that another app shares is accepted and can be read",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:shareOwn"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "share", "allowed": true, "reasons": []},
+     {"from": "protected", "event": "read", "entry": "share", "text": "sample picture"}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "share-file-without-flag",
+   "kind": "positive",
+   "requirement": "The same if the sender sets no flag, because Android adds it",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:shareOwnNoFlag"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "share", "allowed": true, "reasons": []},
+     {"from": "protected", "event": "read", "entry": "share", "text": "sample picture"}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "share-file-of-app-itself",
+   "kind": "negative",
+   "requirement": "contentOfOtherApps refuses a file of the app itself",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:shareFileOfTarget"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "share", "allowed": false, "reasons": ["host"]}
+    ],
+    "notSeen": [
+     {"from": "protected", "event": "read", "entry": "share"}
+    ]
+   }
+  },
+  {
+   "id": "share-file-of-app-with-user",
+   "kind": "negative",
+   "requirement": "The same with a user ID before the name of the provider",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:shareFileOfTargetWithUser"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "share", "allowed": false, "reasons": ["userInfo"]}
+    ],
+    "notSeen": [
+     {"from": "protected", "event": "read", "entry": "share"}
+    ]
+   }
+  },
+  {
+   "id": "share-file-path",
+   "kind": "negative",
+   "requirement": "A file: address is refused",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:sharePath"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "share", "allowed": false, "reasons": ["scheme"]}
+    ],
+    "notSeen": [
+     {"from": "protected", "event": "read", "entry": "share"}
+    ]
+   }
+  },
+  {
+   "id": "start-normal",
+   "kind": "positive",
+   "requirement": "A normal start is accepted and opens the first page",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:main"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "main", "allowed": true, "reasons": []},
+     {"from": "dart", "event": "page", "name": "/"}
+    ],
+    "notSeen": [
+     {"from": "dart", "event": "page", "name": "/admin"}
+    ]
+   }
+  },
+  {
+   "id": "route-plain-activity",
+   "kind": "control",
+   "requirement": "A usual FlutterActivity opens the page that another app names in the extra route",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:plainRoute"],
+   "expected": {
+    "seen": [
+     {"from": "dart", "event": "page", "name": "/admin"}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "route-intent-policy",
+   "kind": "negative",
+   "requirement": "MainActivity of the page does not open it",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:mainRoute"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "main", "allowed": true, "reasons": []},
+     {"from": "dart", "event": "page", "name": "/"}
+    ],
+    "notSeen": [
+     {"from": "dart", "event": "page", "name": "/admin"}
+    ]
+   }
+  },
+  {
+   "id": "route-no-initial-route",
+   "kind": "negative",
+   "requirement": "getInitialRoute = null does not open it either",
+   "document": "doc/deep_link_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:noRoute"],
+   "expected": {
+    "seen": [
+     {"from": "dart", "event": "page", "name": "/"}
+    ],
+    "notSeen": [
+     {"from": "dart", "event": "page", "name": "/admin"}
+    ]
+   }
+  },
+  {
+   "id": "event-before-dart",
+   "kind": "positive",
+   "requirement": "A rejection before Flutter runs reaches Dart: stream and callback",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:mainAction"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "main", "allowed": false, "reasons": ["action"]},
+     {"from": "dart", "event": "page", "name": "/"},
+     {"from": "dart", "event": "stream", "kind": "externalRequest", "allowed": false, "reasons": ["action"]},
+     {"from": "dart", "event": "onSuspiciousExternalRequest", "kind": "externalRequest", "allowed": false, "reasons": ["action"]}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "event-while-running",
+   "kind": "positive",
+   "requirement": "A rejection while the app is open reaches Dart",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:main", "wait:4000", "companion:mainAction"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "main", "allowed": true, "reasons": []},
+     {"from": "protected", "event": "decision", "entry": "mainNewIntent", "allowed": false, "reasons": ["action"]},
+     {"from": "dart", "event": "stream", "kind": "externalRequest", "allowed": false, "reasons": ["action"]},
+     {"from": "dart", "event": "onSuspiciousExternalRequest", "kind": "externalRequest", "allowed": false, "reasons": ["action"]}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "event-limit",
+   "kind": "positive",
+   "requirement": "Of 30 rejections before Dart listens, Dart gets 20",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["self:flood"],
+   "expected": {
+    "seen": [
+     {"from": "dart", "event": "stream", "kind": "externalRequest", "reasons": ["action", "invalidExtra"], "times": 20},
+     {"from": "protected", "event": "decision", "entry": "flood", "allowed": false, "reasons": ["action", "invalidExtra"], "times": 30}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "link-implicit",
+   "kind": "positive",
+   "requirement": "A link that Android resolves by the intent filter is accepted",
+   "document": "doc/deep_link_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:linkImplicit"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "main", "allowed": true, "reasons": []},
+     {"from": "dart", "event": "link", "kind": "deepLink", "allowed": true, "reasons": []}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "link-valid",
+   "kind": "positive",
+   "requirement": "A valid link passes the native and the Dart check",
+   "document": "doc/deep_link_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:link"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "main", "allowed": true, "reasons": []},
+     {"from": "dart", "event": "link", "kind": "deepLink", "allowed": true, "reasons": []}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "link-valid-while-running",
+   "kind": "positive",
+   "requirement": "The same while the app is open",
+   "document": "doc/deep_link_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:main", "wait:4000", "companion:link"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "mainNewIntent", "allowed": true, "reasons": []},
+     {"from": "dart", "event": "link", "kind": "deepLink", "allowed": true, "reasons": []}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "link-bad-query",
+   "kind": "negative",
+   "requirement": "IntentPolicy does not check the query, and DeepLinkPolicy rejects it",
+   "document": "doc/deep_link_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:linkQuery"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "main", "allowed": true, "reasons": []},
+     {"from": "dart", "event": "link", "kind": "deepLink", "allowed": false, "reasons": ["invalidParameter"]},
+     {"from": "dart", "event": "stream", "kind": "deepLink", "allowed": false, "reasons": ["invalidParameter"]},
+     {"from": "dart", "event": "onUnsafeDeepLink", "kind": "deepLink", "allowed": false, "reasons": ["invalidParameter"]}
+    ],
+    "notSeen": [
+     {"from": "dart", "event": "link", "kind": "deepLink", "allowed": true, "reasons": []}
+    ]
+   }
+  },
+  {
+   "id": "link-bad-host",
+   "kind": "negative",
+   "requirement": "Another host is rejected before Dart gets the link",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:linkHost"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "main", "allowed": false, "reasons": ["host"]},
+     {"from": "dart", "event": "page", "name": "/"},
+     {"from": "dart", "event": "stream", "kind": "externalRequest", "allowed": false, "reasons": ["host"]},
+     {"from": "dart", "event": "onSuspiciousExternalRequest", "kind": "externalRequest", "allowed": false, "reasons": ["host"]}
+    ],
+    "notSeen": [
+     {"from": "dart", "event": "link"}
+    ]
+   }
+  },
+  {
+   "id": "link-user-name",
+   "kind": "negative",
+   "requirement": "A user name that hides the host is rejected",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:linkUser"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "main", "allowed": false, "reasons": ["userInfo"]},
+     {"from": "dart", "event": "page", "name": "/"},
+     {"from": "dart", "event": "stream", "kind": "externalRequest", "allowed": false, "reasons": ["userInfo"]},
+     {"from": "dart", "event": "onSuspiciousExternalRequest", "kind": "externalRequest", "allowed": false, "reasons": ["userInfo"]}
+    ],
+    "notSeen": [
+     {"from": "dart", "event": "link"}
+    ]
+   }
+  },
+  {
+   "id": "link-dart-only-valid",
+   "kind": "positive",
+   "requirement": "Without a native check, Dart accepts a valid link",
+   "document": "doc/deep_link_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:linkPlain"],
+   "expected": {
+    "seen": [
+     {"from": "dart", "event": "link", "kind": "deepLink", "allowed": true, "reasons": []}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "link-dart-only-host",
+   "kind": "negative",
+   "requirement": "and rejects another host",
+   "document": "doc/deep_link_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:linkPlainHost"],
+   "expected": {
+    "seen": [
+     {"from": "dart", "event": "link", "kind": "deepLink", "allowed": false, "reasons": ["host"]},
+     {"from": "dart", "event": "stream", "kind": "deepLink", "allowed": false, "reasons": ["host"]},
+     {"from": "dart", "event": "onUnsafeDeepLink", "kind": "deepLink", "allowed": false, "reasons": ["host"]}
+    ],
+    "notSeen": [
+     {"from": "dart", "event": "link", "kind": "deepLink", "allowed": true, "reasons": []}
+    ]
+   }
+  },
+  {
+   "id": "link-dart-only-dots",
+   "kind": "negative",
+   "requirement": "and .. in the path",
+   "document": "doc/deep_link_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:linkPlainDots"],
+   "expected": {
+    "seen": [
+     {"from": "dart", "event": "link", "kind": "deepLink", "allowed": false, "reasons": ["malformed"]},
+     {"from": "dart", "event": "stream", "kind": "deepLink", "allowed": false, "reasons": ["malformed"]},
+     {"from": "dart", "event": "onUnsafeDeepLink", "kind": "deepLink", "allowed": false, "reasons": ["malformed"]}
+    ],
+    "notSeen": [
+     {"from": "dart", "event": "link", "kind": "deepLink", "allowed": true, "reasons": []}
+    ]
+   }
+  },
+  {
+   "id": "link-dart-only-parameter",
+   "kind": "negative",
+   "requirement": "and a parameter that is not named",
+   "document": "doc/deep_link_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:linkPlainParameter"],
+   "expected": {
+    "seen": [
+     {"from": "dart", "event": "link", "kind": "deepLink", "allowed": false, "reasons": ["unknownParameter"]},
+     {"from": "dart", "event": "stream", "kind": "deepLink", "allowed": false, "reasons": ["unknownParameter"]},
+     {"from": "dart", "event": "onUnsafeDeepLink", "kind": "deepLink", "allowed": false, "reasons": ["unknownParameter"]}
+    ],
+    "notSeen": [
+     {"from": "dart", "event": "link", "kind": "deepLink", "allowed": true, "reasons": []}
+    ]
+   }
+  },
+  {
+   "id": "service-trusted",
+   "kind": "positive",
+   "requirement": "The companion with its name and certificate may call the service",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:serviceTrusted"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "binder-trusted", "allowed": true, "reasons": []},
+     {"from": "companion", "event": "answer", "entry": "binder", "result": "42"}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "service-other-certificate",
+   "kind": "negative",
+   "requirement": "The same name with another certificate is rejected",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:serviceWrongHash"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "binder-wrongHash", "allowed": false, "reasons": ["caller"]},
+     {"from": "companion", "event": "answer", "entry": "binder", "result": "SecurityException"}
+    ],
+    "notSeen": [
+     {"from": "companion", "event": "answer", "entry": "binder", "result": "42"}
+    ]
+   }
+  },
+  {
+   "id": "service-other-name",
+   "kind": "negative",
+   "requirement": "The right certificate with another name is rejected",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:serviceWrongName"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "binder-wrongName", "allowed": false, "reasons": ["caller"]},
+     {"from": "companion", "event": "answer", "entry": "binder", "result": "SecurityException"}
+    ],
+    "notSeen": [
+     {"from": "companion", "event": "answer", "entry": "binder", "result": "42"}
+    ]
+   }
+  },
+  {
+   "id": "messenger-trusted",
+   "kind": "positive",
+   "requirement": "Messenger: the companion is accepted by sendingUid",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:messengerTrusted"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "messenger-trusted", "allowed": true, "reasons": []},
+     {"from": "companion", "event": "answer", "entry": "messenger", "result": "42"}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "messenger-other-certificate",
+   "kind": "negative",
+   "requirement": "Messenger: another certificate is rejected",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:messengerWrongHash"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "messenger-wrongHash", "allowed": false, "reasons": ["caller"]},
+     {"from": "companion", "event": "answer", "entry": "messenger", "result": "0"}
+    ],
+    "notSeen": [
+     {"from": "companion", "event": "answer", "entry": "messenger", "result": "42"}
+    ]
+   }
+  },
+  {
+   "id": "own-process",
+   "kind": "positive",
+   "requirement": "In the own process, checkUid allows",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["self:service"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "ownCheckUid", "allowed": true, "reasons": []}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "check-on-plain-thread",
+   "kind": "negative",
+   "requirement": "check does not allow on another thread (one without a Looper)",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["self:service"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "check", "entry": "ownThread", "allowed": false}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "check-on-main-thread",
+   "kind": "negative",
+   "requirement": "check does not allow on another thread (the main thread, a call from the own process)",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["self:service"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "check", "entry": "ownMainThread", "allowed": false}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "check-on-handler-thread",
+   "kind": "negative",
+   "requirement": "check does not allow on another thread (a HandlerThread)",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["self:service"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "check", "entry": "ownHandlerThread", "allowed": false}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "check-in-onbind",
+   "kind": "negative",
+   "requirement": "check in onBind does not allow a caller that is not trusted",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:serviceWrongHash"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "check", "entry": "onBind-wrongHash", "allowed": false}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "check-in-messenger",
+   "kind": "negative",
+   "requirement": "check in handleMessage does not allow a caller that is not trusted",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:messengerWrongHash"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "check", "entry": "handleMessage-wrongHash", "allowed": false}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "provider-trusted",
+   "kind": "positive",
+   "requirement": "The companion may read the provider",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:providerTrusted"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "provider-trusted", "allowed": true, "reasons": []},
+     {"from": "companion", "event": "answer", "entry": "query", "result": "1 row"}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "provider-other-certificate",
+   "kind": "negative",
+   "requirement": "Another certificate may not",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:providerWrongHash"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "provider-wrongHash", "allowed": false, "reasons": ["caller"]},
+     {"from": "companion", "event": "answer", "entry": "query", "result": "SecurityException"}
+    ],
+    "notSeen": [
+     {"from": "companion", "event": "answer", "entry": "query", "result": "1 row"}
+    ]
+   }
+  },
+  {
+   "id": "provider-own-process",
+   "kind": "positive",
+   "requirement": "The app itself may always read it",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["self:provider"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "provider-wrongHash", "allowed": true, "reasons": []},
+     {"from": "protected", "event": "answer", "entry": "ownProvider", "rows": 1}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "provider-file",
+   "kind": "positive",
+   "requirement": "A file in the shared folder can be read",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:providerFile"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "provider-trusted", "allowed": true, "reasons": []},
+     {"from": "companion", "event": "answer", "entry": "read", "result": "sample price"}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "provider-file-outside",
+   "kind": "negative",
+   "requirement": "A file outside it, with an encoded slash, cannot",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:providerFileOutside"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "decision", "entry": "provider-trusted", "allowed": true, "reasons": []},
+     {"from": "companion", "event": "answer", "entry": "read", "result": "FileNotFoundException"}
+    ],
+    "notSeen": [
+     {"from": "companion", "event": "answer", "entry": "read", "result": "sample secret"}
+    ]
+   }
+  },
+  {
+   "id": "broadcast-own",
+   "kind": "positive",
+   "requirement": "InternalReceiver gets a broadcast of the app itself",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["self:broadcast"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "broadcast", "entry": "internal", "count": 7}
+    ],
+    "notSeen": []
+   }
+  },
+  {
+   "id": "broadcast-own-bad",
+   "kind": "negative",
+   "requirement": "and its policy still checks the extras",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["self:badBroadcast"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "broadcast", "entry": "open", "count": 9999}
+    ],
+    "notSeen": [
+     {"from": "protected", "event": "broadcast", "entry": "internal", "count": 9999}
+    ]
+   }
+  },
+  {
+   "id": "broadcast-companion",
+   "kind": "negative",
+   "requirement": "InternalReceiver does not get that of the companion. An open receiver gets it, so it was delivered",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:broadcast"],
+   "expected": {
+    "seen": [
+     {"from": "protected", "event": "broadcast", "entry": "open", "count": 5},
+     {"from": "protected", "event": "broadcast", "entry": "open", "count": 7},
+     {"from": "protected", "event": "broadcast", "entry": "internal", "count": 7}
+    ],
+    "notSeen": [
+     {"from": "protected", "event": "broadcast", "entry": "internal", "count": 5}
+    ]
+   }
+  },
+  {
+   "id": "settings-real-manifest",
+   "kind": "positive",
+   "requirement": "insecureSettings finds the mistakes of a real manifest, and not the correct parts",
+   "document": "doc/android_ipc_security.md",
+   "environment": "release build, debug signature",
+   "preconditions": {"minSdk": 30, "bothAppsStopped": true, "sameCertificate": true},
+   "steps": ["companion:main"],
+   "expected": {
+    "seen": [
+     {"from": "dart", "event": "onInsecureSettings", "state": "detected", "details+": ["exported:com.appsecurity.lab.target.OrderActivity", "exportedPath:com.appsecurity.lab.target.PathProvider", "undefinedPermission:com.appsecurity.lab.protected.permission.TYPO", "normalPermission:com.appsecurity.lab.protected.permission.NORMAL"], "details-": ["exported:com.appsecurity.lab.target.MainActivity", "exported:com.appsecurity.lab.target.InternalActivity", "exported:com.appsecurity.lab.target.FilesProvider", "exported:com.appsecurity.lab.target.PathProvider", "exported:com.appsecurity.lab.target.TypoService", "normalPermission:com.appsecurity.lab.protected.permission.SIGNATURE", "backup", "http"]}
+    ],
+    "notSeen": []
+   }
+  }
+ ]
+}

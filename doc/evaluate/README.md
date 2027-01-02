@@ -33,6 +33,14 @@ What changed after 1.10.0. Start with the [evaluation](execution/05-final-evalua
 | [Who has to do what](execution/04-owasp-mapping.md) | The OWASP MASVS, split between package, app, server and system |
 | [Evaluation](execution/05-final-evaluation.md) | The public API, each area, and whether it is ready |
 
+## After 1.11.0
+
+| File | Scope |
+|---|---|
+| [Memory integrity](memory_integrity/03-results-and-evaluation.md) | Tests, performance, assessment. Also [threats](memory_integrity/01-audit-and-threats.md) and [design](memory_integrity/02-design-and-safety.md) |
+| [Other apps, links and web views](inter_app_security/05-results-and-evaluation.md) | Tests, findings, assessment. Also the [audit](inter_app_security/01-repository-audit.md), [research](inter_app_security/02-research.md), [coverage](inter_app_security/03-coverage-matrix.md) and [OWASP](inter_app_security/04-owasp-mapping.md) |
+| [How the work was split](execution/06-parallel-execution.md) | The agents and what each did |
+
 ## Reading order
 
 | File | Scope |

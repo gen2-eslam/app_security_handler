@@ -196,6 +196,7 @@ void main() {
     const android = {
       SecurityThreat.root: 'onRootDetected',
       SecurityThreat.hooks: 'onHookDetected',
+      SecurityThreat.memoryTampering: 'onMemoryTamperingDetected',
       SecurityThreat.debugger: 'onDebuggerDetected',
       SecurityThreat.emulator: 'onEmulatorDetected',
       SecurityThreat.appIntegrity: 'onAppIntegrityFailed',
@@ -250,6 +251,7 @@ void main() {
       onBiometricsChanged: as('onBiometricsChanged'),
       onPasscodeNotSet: as('onPasscodeNotSet'),
       onHookDetected: as('onHookDetected'),
+      onMemoryTamperingDetected: as('onMemoryTamperingDetected'),
       onDebuggerDetected: as('onDebuggerDetected'),
       onAutomationDetected: as('onAutomationDetected'),
       onMultiInstanceDetected: as('onMultiInstanceDetected'),

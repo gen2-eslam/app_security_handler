@@ -21,6 +21,8 @@
 #include <string>
 #include <vector>
 
+#include "memory_map.h"
+
 namespace {
 
 // Returns the result, or a negative error number.
@@ -123,41 +125,10 @@ bool ReadAll(const char* path, std::string* content) {
   }
 }
 
-struct Mapping {
-  uint64_t start;
-  uint64_t end;
-  uint64_t offset;
-  bool is_executable;
-  std::string path;
-
-  // A file that can still be read, unlike "/memfd:jit-cache (deleted)".
-  bool HasFile() const {
-    return !path.empty() && path[0] == '/' && path.rfind("/dev/", 0) != 0 &&
-           path.rfind("/memfd:", 0) != 0 &&
-           path.find(" (deleted)") == std::string::npos;
-  }
-};
-
 bool ReadMappings(std::vector<Mapping>* mappings) {
   std::string maps;
   if (!ReadAll("/proc/self/maps", &maps)) return false;
-  size_t position = 0;
-  while (position < maps.size()) {
-    size_t end = maps.find('\n', position);
-    if (end == std::string::npos) end = maps.size();
-    const std::string line = maps.substr(position, end - position);
-    position = end + 1;
-
-    unsigned long long from, to, offset;
-    char access[5] = "";
-    int path = 0;
-    if (sscanf(line.c_str(), "%llx-%llx %4s %llx %*s %*s %n", &from, &to, access,
-               &offset, &path) < 4) {
-      continue;
-    }
-    mappings->push_back({from, to, offset, access[2] == 'x',
-                         path > 0 ? line.substr(path) : std::string()});
-  }
+  *mappings = ParseMappings(maps);
   return true;
 }
 
@@ -179,10 +150,6 @@ bool IsPrivateCopy(uint64_t page) {
   constexpr uint64_t kSwapped = 1ull << 62;
   constexpr uint64_t kFromFile = 1ull << 61;
   return (page & (kPresent | kSwapped)) != 0 && (page & kFromFile) == 0;
-}
-
-std::string FileName(const std::string& path) {
-  return path.substr(path.rfind('/') + 1);
 }
 
 // Whether the code in memory differs from its file. `is_compared` becomes true if at
@@ -241,31 +208,9 @@ bool IsModified(const Mapping& mapping, size_t page_size, const File& pagemap,
   return false;
 }
 
-// Whether other memory took the place of a part of this file's code: the code goes
-// on after `next` pages as if they were still there.
-bool IsReplacedAfter(const std::vector<Mapping>& mappings, size_t index) {
-  const Mapping& first = mappings[index];
-  uint64_t end = first.end;
-  for (size_t i = index + 1; i < mappings.size(); i++) {
-    const Mapping& next = mappings[i];
-    if (next.start != end) return false;
-    if (next.path == first.path) {
-      return i > index + 1 && next.is_executable &&
-             next.offset - first.offset == next.start - first.start;
-    }
-    if (next.HasFile() || !next.is_executable) return false;
-    end = next.end;
-  }
-  return false;
-}
-
 // What hooking tools change most. Every app runs these and can read their files.
 constexpr const char* kImportantCode[] = {"libc.so", "libart.so", "linker64",
                                           "linker",  "libflutter.so", "libapp.so"};
-
-void AddOnce(const std::string& name, std::vector<std::string>* names) {
-  if (std::find(names->begin(), names->end(), name) == names->end()) names->push_back(name);
-}
 
 // `unchecked` gets the important files whose code could not be compared, also those of
 // `required` that are not there. Other files are left out: an honest device can have
@@ -312,22 +257,6 @@ bool FindModifiedCode(const std::vector<std::string>& required,
   return is_any_compared || !names->empty();
 }
 
-// Code that belongs to no file, and code from the folders of root tools. Java's own
-// compiler also makes code in memory, but always under these names.
-bool IsForeignCode(const Mapping& mapping) {
-  if (!mapping.is_executable) return false;
-  const std::string& path = mapping.path;
-  if (path.rfind("/data/adb/", 0) == 0 || path.rfind("/data/local/tmp/", 0) == 0) {
-    return true;
-  }
-  for (const char* name : {"jit-cache", "jit-code-cache", "jit-zygote-cache"}) {
-    if (path.find(name) != std::string::npos) return false;
-  }
-  // Such as [vdso], which is from the kernel.
-  if (path[0] == '[' && path.rfind("[anon", 0) != 0) return false;
-  return !mapping.HasFile();
-}
-
 // Whether a library runs from memory that has no real file. Frida loads itself like
 // that, and a changed version can use any name. Java's compiler also has such memory,
 // but no library in it.
@@ -349,31 +278,33 @@ bool HasLibraryInMemory() {
   return false;
 }
 
-struct Range {
-  uint64_t start;
-  uint64_t end;
-};
-
-// Where the app's own libraries are loaded.
-int AddAppLibrary(dl_phdr_info* info, size_t, void* ranges) {
-  const std::string path = info->dlpi_name == nullptr ? "" : info->dlpi_name;
-  const auto starts_with = [&](const char* folder) { return path.rfind(folder, 0) == 0; };
-  if (!starts_with("/data/app/") && !starts_with("/data/data/") &&
-      !starts_with("/data/user/") && !starts_with("/mnt/expand/")) {
-    return 0;
-  }
+// Where a library is loaded, in whole pages. Empty if it has no memory.
+Range RangeOf(const dl_phdr_info& info) {
   uint64_t start = UINT64_MAX;
   uint64_t end = 0;
-  for (int i = 0; i < info->dlpi_phnum; i++) {
-    const auto& part = info->dlpi_phdr[i];
+  for (int i = 0; i < info.dlpi_phnum; i++) {
+    const auto& part = info.dlpi_phdr[i];
     if (part.p_type != PT_LOAD) continue;
-    start = std::min<uint64_t>(start, info->dlpi_addr + part.p_vaddr);
-    end = std::max<uint64_t>(end, info->dlpi_addr + part.p_vaddr + part.p_memsz);
+    start = std::min<uint64_t>(start, info.dlpi_addr + part.p_vaddr);
+    end = std::max<uint64_t>(end, info.dlpi_addr + part.p_vaddr + part.p_memsz);
   }
-  if (start >= end) return 0;
+  if (start >= end) return {0, 0};
   const uint64_t page_size = sysconf(_SC_PAGESIZE);
-  static_cast<std::vector<Range>*>(ranges)->push_back(
-      {start / page_size * page_size, (end + page_size - 1) / page_size * page_size});
+  return {start / page_size * page_size, (end + page_size - 1) / page_size * page_size};
+}
+
+bool IsFromApp(const dl_phdr_info& info) {
+  const std::string path = info.dlpi_name == nullptr ? "" : info.dlpi_name;
+  const auto starts_with = [&](const char* folder) { return path.rfind(folder, 0) == 0; };
+  return starts_with("/data/app/") || starts_with("/data/data/") ||
+         starts_with("/data/user/") || starts_with("/mnt/expand/");
+}
+
+int AddAppLibrary(dl_phdr_info* info, size_t, void* ranges) {
+  const Range range = RangeOf(*info);
+  if (IsFromApp(*info) && range.end > 0) {
+    static_cast<std::vector<Range>*>(ranges)->push_back(range);
+  }
   return 0;
 }
 
@@ -393,26 +324,6 @@ std::vector<Mapping> FindForeignCode(const std::vector<Mapping>& mappings) {
     if (!is_copy) foreign.push_back(mapping);
   }
   return foreign;
-}
-
-const Mapping* FindMapping(const std::vector<Mapping>& mappings, uint64_t address) {
-  // The mappings are in order.
-  auto next = std::upper_bound(
-      mappings.begin(), mappings.end(), address,
-      [](uint64_t value, const Mapping& mapping) { return value < mapping.start; });
-  if (next == mappings.begin()) return nullptr;
-  --next;
-  return address < next->end ? &*next : nullptr;
-}
-
-// A library whose file was removed after loading. That also happens when Google Play
-// services updates a part that this app has open.
-bool IsRemovedLibrary(const Mapping& mapping) {
-  return !mapping.path.empty() && mapping.path[0] == '/' &&
-         mapping.path.rfind("/memfd:", 0) != 0 && mapping.path.rfind("/dev/", 0) != 0 &&
-         mapping.path.rfind("/data/adb/", 0) != 0 &&
-         mapping.path.rfind("/data/local/tmp/", 0) != 0 &&
-         mapping.path.find(" (deleted)") != std::string::npos;
 }
 
 struct Table {
@@ -528,6 +439,99 @@ std::vector<jint> FindChangedMethods(JNIEnv* env, jobjectArray methods,
   return changed;
 }
 
+// Where the linker put each library, and what it made read-only in those of the app.
+struct Loaded {
+  std::vector<Range> libraries;
+  std::vector<Table> tables;
+  // The library that this code is in.
+  Range own = {0, 0};
+  std::vector<Table> own_tables;
+};
+
+int AddLoaded(dl_phdr_info* info, size_t, void* data) {
+  auto* loaded = static_cast<Loaded*>(data);
+  const Range range = RangeOf(*info);
+  if (range.end == 0) return 0;
+  loaded->libraries.push_back(range);
+  const auto here = reinterpret_cast<uintptr_t>(&AddLoaded);
+  const bool is_own = here >= range.start && here < range.end;
+  if (is_own) loaded->own = range;
+  if (!is_own && !IsFromApp(*info)) return 0;
+  const uint64_t page_size = sysconf(_SC_PAGESIZE);
+  for (int i = 0; i < info->dlpi_phnum; i++) {
+    const auto& part = info->dlpi_phdr[i];
+    // A library for smaller pages shares some with data that stays writable.
+    if (part.p_type == PT_LOAD && part.p_align < page_size) return 0;
+  }
+  for (int i = 0; i < info->dlpi_phnum; i++) {
+    const auto& part = info->dlpi_phdr[i];
+    if (part.p_type != PT_GNU_RELRO) continue;
+    const Table table = {info->dlpi_addr + part.p_vaddr, part.p_memsz,
+                         FileName(info->dlpi_name == nullptr ? "" : info->dlpi_name)};
+    loaded->tables.push_back(table);
+    if (is_own) loaded->own_tables.push_back(table);
+  }
+  return 0;
+}
+
+// Whether another linker also loads libraries, for apps made for another processor.
+bool HasNativeBridge() {
+  char value[PROP_VALUE_MAX] = "";
+  __system_property_get("ro.dalvik.vm.native.bridge", value);
+  return value[0] != '\0' && strcmp(value, "0") != 0;
+}
+
+// What is not as Android leaves it. False if the memory cannot be read.
+bool FindMemoryChanges(std::vector<std::string>* changes) {
+  Loaded loaded;
+  dl_iterate_phdr(AddLoaded, &loaded);
+  std::vector<Mapping> mappings;
+  if (!ReadMappings(&mappings) || loaded.own.end == 0) return false;
+  for (const auto& name : FindWritableCode(mappings)) {
+    changes->push_back("writableCode:" + name);
+  }
+
+  auto hidden = FindHiddenLibraries(mappings, loaded.libraries);
+  if (!hidden.empty() && !HasNativeBridge()) {
+    // A library can come or go between the two lists, so look twice.
+    Loaded again;
+    dl_iterate_phdr(AddLoaded, &again);
+    std::vector<Mapping> now;
+    if (!ReadMappings(&now)) return false;
+    const auto still = FindHiddenLibraries(now, again.libraries);
+    for (const auto& name : hidden) {
+      if (std::find(still.begin(), still.end(), name) != still.end()) {
+        changes->push_back("hidden:" + name);
+      }
+    }
+  }
+
+  const uint64_t page_size = sysconf(_SC_PAGESIZE);
+  for (const auto& table : loaded.tables) {
+    // Only whole pages: the last one can also have other data.
+    const Range range = {table.start / page_size * page_size,
+                         (table.start + table.size) / page_size * page_size};
+    if (range.start < range.end && IsWritableAgain(range, mappings)) {
+      AddOnce("writableTable:" + table.library, changes);
+    }
+  }
+
+  const File memory("/proc/self/mem");
+  for (const auto& table : loaded.own_tables) {
+    std::vector<uintptr_t> values(table.size / sizeof(uintptr_t));
+    if (!ReadMemory(table.start, values.data(), values.size() * sizeof(uintptr_t),
+                    memory)) {
+      return false;
+    }
+    if (std::any_of(values.begin(), values.end(), [&](uintptr_t value) {
+          return IsUnexpectedCode(value, loaded.own, mappings);
+        })) {
+      AddOnce("import:app_security_handler", changes);
+    }
+  }
+  return true;
+}
+
 // Where each entry of a folder such as /proc/self/fd points to, or its name if it
 // is not a link.
 bool ReadFolder(const char* path, std::vector<std::string>* entries) {
@@ -548,6 +552,8 @@ bool ReadFolder(const char* path, std::vector<std::string>* entries) {
     if (count == 0) return true;
     for (long position = 0; position < count;) {
       const auto* entry = reinterpret_cast<const Entry*>(buffer + position);
+      // The kernel never does this. It would read the same entry for ever.
+      if (entry->size == 0) return false;
       position += entry->size;
       const char* name = buffer + position - entry->size + offsetof(Entry, name);
       if (name[0] == '.') continue;
@@ -654,6 +660,11 @@ jbyteArray NativeChangedTables(JNIEnv* env, jobject) {
   return FindChangedTables(&names) ? ToLines(env, names) : nullptr;
 }
 
+jbyteArray NativeMemoryChanges(JNIEnv* env, jobject) {
+  std::vector<std::string> changes;
+  return FindMemoryChanges(&changes) ? ToLines(env, changes) : nullptr;
+}
+
 jintArray NativeChangedMethods(JNIEnv* env, jobject,
                                                         jobjectArray methods,
                                                         jobjectArray samples) {
@@ -665,6 +676,11 @@ jintArray NativeChangedMethods(JNIEnv* env, jobject,
   }
   return result;
 }
+
+// Another library can register its own functions for the native methods of this
+// package. `methods` are those, and `samples` are as in FindChangedMethods.
+jboolean NativeHasOtherTargets(JNIEnv* env, jobject, jobjectArray methods,
+                               jobjectArray samples);
 
 #define TEXT "Ljava/lang/String;"
 
@@ -679,10 +695,41 @@ const JNINativeMethod kMethods[] = {
     {"nativeHasLibraryInMemory", "()Z",
      reinterpret_cast<void*>(NativeHasLibraryInMemory)},
     {"nativeChangedTables", "()[B", reinterpret_cast<void*>(NativeChangedTables)},
+    {"nativeMemoryChanges", "()[B", reinterpret_cast<void*>(NativeMemoryChanges)},
+    {"nativeHasOtherTargets",
+     "([Ljava/lang/reflect/Method;[Ljava/lang/reflect/Method;)Z",
+     reinterpret_cast<void*>(NativeHasOtherTargets)},
     {"nativeChangedMethods",
      "([Ljava/lang/reflect/Method;[Ljava/lang/reflect/Method;)[I",
      reinterpret_cast<void*>(NativeChangedMethods)},
 };
+
+jboolean NativeHasOtherTargets(JNIEnv* env, jobject, jobjectArray methods,
+                               jobjectArray samples) {
+  const auto addresses = MethodAddresses(env, methods);
+  const size_t size = MethodSize(MethodAddresses(env, samples));
+  std::vector<Mapping> mappings;
+  if (size == 0 || addresses.empty() || !ReadMappings(&mappings)) return false;
+  const File memory("/proc/self/mem");
+  size_t others = 0;
+  for (const uint64_t method : addresses) {
+    // The field before the last one is the function of a native method.
+    uintptr_t target = 0;
+    if (!ReadMemory(method + size - 2 * sizeof(target), &target, sizeof(target), memory)) {
+      return false;
+    }
+    if (std::any_of(std::begin(kMethods), std::end(kMethods), [&](const auto& own) {
+          return reinterpret_cast<uintptr_t>(own.fnPtr) == target;
+        })) {
+      continue;
+    }
+    const Mapping* code = FindMapping(mappings, target);
+    // This Android version stores methods in another way.
+    if (code == nullptr || !code->is_executable) return false;
+    others++;
+  }
+  return others > 0;
+}
 
 }  // namespace
 

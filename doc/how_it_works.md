@@ -17,6 +17,7 @@
 | Root | Android | `su` and `magisk` files, also in the folders of `PATH`, root apps, build tags, system properties and mounts |
 | Jailbreak | iOS | Known files, writing outside the sandbox, and mounts |
 | Hooks | Both | Code that was changed in memory, loaded libraries, where they are from, and Frida's port, and on Android thread names, open files, Xposed classes and Java methods that give another answer than the system |
+| Memory | Both | The list of the process's memory, the list of loaded libraries, and where the package's own system functions lead |
 | Debugger | Both | `TracerPid` of every thread and `Debug` on Android, `P_TRACED` from the kernel on iOS |
 | Emulator | Android | Names of the hardware, files, system apps, `GL_RENDERER` and sensors |
 | Emulator | iOS | The Simulator, and for virtual iPhones a file, `hw.model`, `kern.hv_vmm_present` and Metal |

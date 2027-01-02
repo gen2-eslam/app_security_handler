@@ -1,0 +1,10 @@
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors><certificates src="system" /><certificates src="user" /></trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">old.example.com</domain>
+        <domain-config><domain>inner.example.com</domain></domain-config>
+        <domain-config cleartextTrafficPermitted="false"><domain>safe.example.com</domain></domain-config>
+    </domain-config>
+</network-security-config>

@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'access_risk.dart';
 import 'malware_scan.dart';
+import 'request_decision.dart';
 import 'security_callbacks.dart';
 import 'security_event.dart';
 import 'security_threat.dart';
@@ -46,6 +48,9 @@ class SecurityMonitoring {
     required this._threats,
     required this._callbacks,
     required this._scan,
+    required this._rejected,
+    required this._risks,
+    required this._risk,
     required this._onDone,
   });
 
@@ -57,6 +62,9 @@ class SecurityMonitoring {
   /// What to follow now. It can change with the configuration and the callbacks.
   final Set<SecurityThreat> Function() _threats;
   final Future<MalwareScan>? Function() _scan;
+  final Stream<RequestDecision> _rejected;
+  final Stream<AccessRiskReport> _risks;
+  final AccessRiskReport Function() _risk;
   final void Function() _onDone;
   SecurityCallbacks? _callbacks;
 
@@ -67,6 +75,11 @@ class SecurityMonitoring {
   final _found = <SecurityThreat>{};
   final _failed = <SecurityThreat>{};
   final _first = Completer<SecuritySummary>();
+  StreamSubscription<RequestDecision>? _requests;
+  StreamSubscription<AccessRiskReport>? _riskReports;
+
+  /// The risks that are still there and that a callback knows of.
+  final _toldRisks = <AccessRiskKind>{};
   MalwareScan? _malware;
   bool _isScanning = false;
   bool _isActive = true;
@@ -78,6 +91,12 @@ class SecurityMonitoring {
 
   void start() {
     follow();
+    _followRequests();
+    _riskReports = _risks.listen(_addRisk);
+    // The stream only has changes, and the server can have answered before.
+    scheduleMicrotask(() {
+      if (_isActive) _addRisk(_risk());
+    });
     _timeout = Timer(_limit, _finish);
     final scan = _scan();
     if (scan != null) {
@@ -91,6 +110,8 @@ class SecurityMonitoring {
   void attach(SecurityCallbacks? callbacks) {
     _callbacks = callbacks;
     follow();
+    _followRequests();
+    _toldRisks.clear();
     if (callbacks == null) return;
     // Not before the caller goes on, like a stream.
     scheduleMicrotask(() {
@@ -109,6 +130,7 @@ class SecurityMonitoring {
         };
         _dispatch(_updateOf(last.event, threat, change, last.time));
       }
+      if (isCurrent()) _addRisk(_risk());
       final malware = _malware;
       if (isCurrent() && malware != null) _reportMalware(malware);
       if (isCurrent() && isDone) {
@@ -138,6 +160,35 @@ class SecurityMonitoring {
     if (_timeout != null) _finishIfDone();
   }
 
+  /// Requests are news of their own: they have no first result to wait for.
+  void _followRequests() {
+    if (_callbacks?.hasRequestCallback ?? false) {
+      _requests ??= _rejected.listen(
+        (decision) =>
+            _run(_callbacks?.requestCallback(decision.kind), decision),
+        onError: (Object error, StackTrace stackTrace) {
+          if (_isActive) _reportError(SecurityError(error, stackTrace));
+        },
+      );
+    } else {
+      unawaited(_requests?.cancel());
+      _requests = null;
+    }
+  }
+
+  void _addRisk(AccessRiskReport report) {
+    // An old report is no news, and does not say that the risk is gone.
+    if (!report.isCurrent) return;
+    for (final kind in AccessRiskKind.values) {
+      final callback = _callbacks?.riskCallback(kind);
+      if (!kind.isIn(report)) {
+        _toldRisks.remove(kind);
+      } else if (callback != null && _toldRisks.add(kind)) {
+        _run(callback, report);
+      }
+    }
+  }
+
   /// Ends at once: no callback is called after it.
   Future<void> stop() async {
     _isActive = false;
@@ -145,7 +196,11 @@ class SecurityMonitoring {
     if (!isDone) _first.complete(_summary(wasStopped: true));
     final subscriptions = _subscriptions.values.toList();
     _subscriptions.clear();
-    await Future.wait([for (final each in subscriptions) each.cancel()]);
+    await Future.wait([
+      for (final each in subscriptions) each.cancel(),
+      ?_requests?.cancel(),
+      ?_riskReports?.cancel(),
+    ]);
   }
 
   void _add(SecurityThreat threat, SecurityEvent event) {

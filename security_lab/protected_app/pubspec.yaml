@@ -1,0 +1,13 @@
+name: security_lab_protected
+description: The app that the security lab tests. Never publish it.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.5
+
+dependencies:
+  flutter:
+    sdk: flutter
+  app_security_handler:
+    path: ../../

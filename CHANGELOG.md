@@ -1,3 +1,32 @@
+## Unreleased
+
+Nothing is removed, and no new check is on by default. `insecureSettings`, if you use it, can find more.
+
+New, all optional:
+
+* `SecurityThreat.memoryTampering`, `onMemoryTamperingDetected` and `checkMemoryIntegrity` find changes to
+  the app's own code in memory. They also look at memory that lost its protection, at libraries that hide
+  from the linker, and at the functions that this package needs. See `doc/memory_integrity.md`.
+* Your server can send Google's app access risk and Play Protect state to the app: `accessRisk`,
+  `checkAccessRisk`, `onDeviceControlRisk` and three more callbacks. See `doc/app_access_risk.md`.
+* `DeepLinkPolicy` and `WebViewPolicy` say which links, pages and messages your app accepts. You call
+  them, and `onUnsafeDeepLink` and the other callbacks hear what was rejected. See
+  `doc/deep_link_security.md` and `doc/webview_security.md`.
+* Android: `IntentPolicy`, `CallerPolicy` and `InternalReceiver` check what other apps send to your own
+  Kotlin code. iOS: `WebMessageSenders` does it for your own `WKWebView`. See
+  `doc/android_ipc_security.md` and `doc/ios_platform_security.md`.
+* `dart run app_security_handler:audit` looks for unsafe settings of your app on your computer. See
+  `doc/application_security_audit.md`.
+* `RiskPolicy` counts a change that both `hooks` and `memoryTampering` found only once.
+
+Changed:
+
+* `insecureSettings` can find more: `exportedPath:`, `undefinedPermission:` and `normalPermission:` on
+  Android, and `forwardSecrecy:` and `fileSharing:otherApps` on iOS. Accept what you need in
+  `acceptedSettings`.
+
+If you have a `switch` over `SecurityThreat` without a default, add the new value.
+
 ## 1.11.0
 
 One call to start, a callback for each threat, and stricter rules for answers that are missing.

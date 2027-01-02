@@ -866,4 +866,34 @@ void main() {
       throwsA(isA<TypeError>()),
     );
   });
+
+  test('signals about other apps change no verdict', () async {
+    const keys = ['isAppGenuine', 'isDeviceGenuine', 'isFromStore'];
+    const signals = {
+      'accessRisk': {
+        'appsDetected': ['UNKNOWN_CONTROLLING', 'UNKNOWN_CAPTURING'],
+      },
+      'playProtect': 'HIGH_RISK',
+    };
+    for (final verdict in <Map<String, Object?>>[
+      {for (final key in keys) key: true},
+      {for (final key in keys) key: false},
+      {'isAppGenuine': true},
+      {},
+    ]) {
+      final results = <Map<SecurityThreat, ThreatStatus>>[];
+      for (final extra in [const <String, Object?>{}, signals]) {
+        configure((_) => ServerVerdict.fromJson({...verdict, ...extra}));
+        results.add(await handler.checkAllThreats());
+      }
+      expect(results.last, results.first);
+      for (final threat in _covered) {
+        expect(
+          results.last[threat]!.fallbackReason,
+          results.first[threat]!.fallbackReason,
+        );
+      }
+    }
+    expect(proofs, hasLength(8));
+  });
 }

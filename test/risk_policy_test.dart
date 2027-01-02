@@ -79,6 +79,40 @@ void main() {
     }
   });
 
+  test('one change in memory counts once', () {
+    const memory = SecurityThreat.memoryTampering;
+    const policy = RiskPolicy(
+      detected: {_hooks: RiskOutcome.verify, memory: RiskOutcome.deny},
+    );
+    RiskAssessment evaluate(List<String> hooks, List<String> changes) =>
+        policy.evaluate({_hooks: _found(hooks), memory: _found(changes)});
+
+    final same = evaluate(
+      ['library:frida', 'code:libc.so'],
+      ['code:libc.so', 'writableCode:libc.so', 'unchecked:noMemoryMap'],
+    );
+    expect(same.evidence.single.threats, {_hooks, memory});
+    expect(same.evidence.single.category, RiskCategory.runtime);
+    expect(same.evidence.single.confidence, RiskConfidence.moderate);
+    expect(same.evidence.single.signs, {
+      'hooks.library',
+      'hooks.code',
+      'memoryTampering.code',
+      'memoryTampering.writableCode',
+      'memoryTampering.unchecked',
+    });
+    expect(same.outcome, RiskOutcome.deny);
+
+    // Two different causes.
+    final other = evaluate(['port:27042'], ['hidden:liba.so']);
+    expect(other.evidence.map((e) => e.threats), [
+      {_hooks},
+      {memory},
+    ]);
+    expect(other.evidence.first.confidence, RiskConfidence.weak);
+    expect(other.outcome, RiskOutcome.deny);
+  });
+
   test('a device that the server refused counts once', () {
     final assessment = const RiskPolicy(detected: {_root: RiskOutcome.verify})
         .evaluate({

@@ -5,6 +5,7 @@ import '../call_state.dart';
 import '../dev_mode_status.dart';
 import '../malware_scan.dart';
 import '../passcode_status.dart';
+import '../request_decision.dart';
 import '../screen_protection.dart';
 import '../screen_recording_status.dart';
 import '../screenshot_event.dart';
@@ -25,6 +26,9 @@ class MethodChannelSecurity implements SecurityPlatform {
     'app_security_handler/screenRecording',
   );
   static const _callEvents = EventChannel('app_security_handler/ongoingCall');
+  static const _rejectedEvents = EventChannel(
+    'app_security_handler/rejected_requests',
+  );
 
   /// An answer that is not a map says nothing, so the status becomes unknown. An
   /// error here would also take away the answers of all other checks.
@@ -74,6 +78,11 @@ class MethodChannelSecurity implements SecurityPlatform {
   late final Stream<ScreenshotEvent> onScreenshot = _screenshotEvents
       .receiveBroadcastStream()
       .map((event) => ScreenshotEvent.values.byName(event as String));
+
+  @override
+  late final Stream<RequestDecision> onRejectedRequest = _rejectedEvents
+      .receiveBroadcastStream()
+      .map((event) => RequestDecision.fromMap(_asMap(event)));
 
   @override
   Future<bool> setProtection(ScreenProtection protection, bool enabled) async =>

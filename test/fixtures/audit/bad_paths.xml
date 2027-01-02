@@ -1,0 +1,6 @@
+<paths>
+    <root-path name="everything" path="" />
+    <files-path name="files" path="." />
+    <external-path name="shared" path="Pictures" />
+    <cache-path name="one" path="shared/" />
+</paths>

@@ -112,6 +112,7 @@ Each result is one `SecurityUpdate`, with a `change`:
 | `biometricsChanged` | `onBiometricsChanged` | The same |
 | `passcodeNotSet` | `onPasscodeNotSet` | The same |
 | `hooks` | `onHookDetected` | The same |
+| `memoryTampering` | `onMemoryTamperingDetected` | The same |
 | `debugger` | `onDebuggerDetected` | The same |
 | `automation` | `onAutomationDetected` | – |
 | `multiInstance` | `onMultiInstanceDetected` | – |
@@ -135,6 +136,24 @@ A dash means that iOS or Android does not have the check: `onUnsupported` is cal
 
 Features that find nothing have no callback: pinning throws from your request, and the screen
 protections return whether they are on.
+
+## Callbacks that are no threats
+
+These get no `SecurityUpdate`, do not call `onThreatDetected` or `onSecurityEvent`, and no `RiskPolicy` or
+`SecurityGate` uses them. Nothing calls them on its own: each needs something from you.
+
+| Callback | Needs | Called when |
+|---|---|---|
+| `onDeviceControlRisk`, `onScreenCaptureRisk`, `onOverlayRisk`, `onPlayProtectRisk` | [Your server](app_access_risk.md), Android | A new answer of your server has the risk. Once, until it is gone |
+| `onUnsafeDeepLink` | You call `validateDeepLinkText` or `validateDeepLink`, or your iOS code calls `RejectedRequests.report` | A [link](deep_link_security.md) breaks your rules |
+| `onUnsafeWebViewNavigation`, `onUnsafeWebViewMessage` | You call `validateWebViewNavigationText` or `validateWebViewMessage`, or your iOS code calls `RejectedRequests.report` | An address or a [message](webview_security.md) breaks your rules |
+| `onSuspiciousExternalRequest`, `onUntrustedCaller` | Your [Android code](android_ipc_security.md) passes the decision of `IntentPolicy` or `CallerPolicy` to `RejectedRequests.report`. `InternalReceiver` does it itself | It rejected a request |
+
+A rejection in Dart before `initialize`, or while no listener is attached, is not kept. The
+`RequestDecision` that you get back is always right.
+
+A rejected request is often an old link or a mistake. It is no proof of an attack, so do not lock the app
+because of it.
 
 ## What a result means
 

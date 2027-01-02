@@ -37,7 +37,7 @@ The entry point. Use `AppSecurityHandler.instance`.
 
 | Type | Fields |
 |---|---|
-| `SecurityCallbacks` | [One function for each threat](callbacks.md#every-threat-and-its-callback), `onThreatDetected`, `onThreatResolved`, `onUnknown`, `onUnsupported`, `onSecurityEvent`, `onInitialChecksCompleted`, `onError` |
+| `SecurityCallbacks` | [One function for each threat](callbacks.md#every-threat-and-its-callback), [nine that are no threats](callbacks.md#callbacks-that-are-no-threats), `onThreatDetected`, `onThreatResolved`, `onUnknown`, `onUnsupported`, `onSecurityEvent`, `onInitialChecksCompleted`, `onError` |
 | `SecurityUpdate` | `threat`, `event`, `change`, `status`, `state`, `source`, `details`, `time`, `platform`, `isFallback`, `isUnsupported` |
 | `SecurityChange` | `detected`, `resolved`, `clear`, `updated`, `unknown`, `unsupported` |
 | `SecurityInitialization` | `initialChecks`, `problems` |
@@ -51,6 +51,8 @@ Guide: [Start with callbacks](callbacks.md).
 | Member | Returns | What it does |
 |---|---|---|
 | `checkThreat(SecurityThreat threat)` | `Future<ThreatStatus>` | Runs one check now |
+| `checkMemoryIntegrity()` | `Future<MemoryIntegrityReport>` | `memoryTampering`, with types. See [Memory integrity](memory_integrity.md) |
+| `accessRisk`, `onAccessRisk`, `checkAccessRisk()` | `AccessRiskReport`, a `Stream` and a `Future` of it | Other apps that could see or control the device, from your server. Android. See [App access risk](app_access_risk.md) |
 | `checkAllThreats()` | `Future<Map<SecurityThreat, ThreatStatus>>` | Runs every check in `threats` |
 | `onThreat(SecurityThreat threat)` | `Stream<ThreatStatus>` | Follows one check |
 | `onSecurityEvent` | `Stream<SecurityEvent>` | Follows every check in `threats` |
@@ -175,6 +177,15 @@ does not look like `17.4.1`, or a `recheckInterval` below one second.
 | Type | Values or fields |
 |---|---|
 | `ThreatStatus` | `state`, `details`, `source`, `fallbackReason`, `checkedAt` |
+| `MemoryIntegrityReport` | `status`, `state`, `findings`, `unchecked`, `isComplete`, and `MemoryIntegrityReport.of(status)` |
+| `MemoryFinding` | `kind` (`MemoryFindingKind`), `name`, `confidence` |
+| `MemoryFindingKind` | `changedCode`, `writableCode`, `generatedCode`, `changedTable`, `writableTable`, `changedMethod`, `changedImport`, `hiddenLibrary`, `libraryInMemory`, `other` |
+| `AccessRiskReport` | `apps` (`AccessRisk`), `playProtect`, `checkedAt`, `isCurrent`, `stateOf(AppCapability)` |
+| `AppCapability` | `installed`, `capturing`, `controlling`, `overlays`, `other` |
+| `AccessSignal` | `known` and `unknown` with `Installed`, `Capturing`, `Controlling` or `Overlays`, and `other` |
+| `SignalState` | `found`, `notFound`, `notEvaluated`, `notReported`, `noAnswer` |
+| `AccessRisk` | `signals` (`AccessSignal`), `isEvaluated` |
+| `PlayProtectState` | `noIssues`, `noData`, `possibleRisk`, `mediumRisk`, `highRisk`, `unevaluated`, `other` |
 | `FallbackReason` | `unreachable`, `noVerdict`, `notJudged` |
 | `ThreatState` | `detected`, `notDetected`, `unknown` |
 | `ThreatSource` | `local`, `server`, `fallback` |
@@ -197,6 +208,26 @@ does not look like `17.4.1`, or a `recheckInterval` below one second.
 | `ScreenshotTakenEvent` | `event` | `screenshot` |
 | `ScreenRecordingEvent` | `status` | `screenRecording` |
 | `OngoingCallEvent` | `call` | `ongoingCall` |
+
+## Requests from outside
+
+Your app passes each request to a policy. Nothing is intercepted.
+
+| `AppSecurityHandler` | Returns | |
+|---|---|---|
+| `validateDeepLinkText(String, {policy})`, `validateDeepLink(Uri, {policy})` | `RequestDecision` | [Deep links](deep_link_security.md) |
+| `validateWebViewNavigationText(String, {policy})`, `validateWebViewNavigation(Uri, {policy})` | `RequestDecision` | [Web views](webview_security.md) |
+| `validateWebViewMessage(message, {origin, isMainFrame, policy})` | `RequestDecision` | The same |
+| `onRejectedRequest` | `Stream<RequestDecision>` | Everything that was rejected, also by your own native code |
+
+| Type | Values or fields |
+|---|---|
+| `DeepLinkPolicy` | `schemes`, `hosts`, `paths`, `includeSubdomains`, `ports`, `parameters`, `allowUnknownParameters`, `allowFragment`, `maxLength` |
+| `WebViewPolicy` | `hosts`, `allowHttp`, `ports`, `allowAboutBlank`, `messages`, `allowSubframes`, `maxMessageLength` |
+| `ValueRule` | `integer`, `boolean`, `oneOf`, `text`, `link`, `custom` |
+| `RequestDecision` | `kind` (`RequestKind`), `isAllowed`, `reasons` (`RejectionReason`) |
+| `RequestKind` | `deepLink`, `webNavigation`, `webMessage`, `externalRequest`, `caller` |
+| `RejectionReason` | The rule that was broken, such as `host` or `unknownExtra`. `other` for one that this version does not know |
 
 ## Risk policy
 
@@ -254,7 +285,7 @@ without `androidCloudProjectNumber`.
 |---|---|
 | `IntegrityProof` | `type`, `challenge`, `token`, `keyId`, `keyAttestation`, `toJson()` |
 | `IntegrityProofType` | `playIntegrity`, `appAttestKey`, `appAttestAssertion` |
-| `ServerVerdict` | `isAppGenuine`, `isDeviceGenuine`, `isFromStore`, `isBootGenuine`, `isAppAttestKeySaved`, `ServerVerdict.fromJson()` |
+| `ServerVerdict` | `isAppGenuine`, `isDeviceGenuine`, `isFromStore`, `isBootGenuine`, `isAppAttestKeySaved`, `accessRisk`, `playProtect`, `ServerVerdict.fromJson()` |
 | `SecurityReporter` | See [its options](server.md#options-of-securityreporter) |
 | `SecurityReport` | `id`, `time`, `name`, `state`, `details`, `source`, `toJson()` |
 

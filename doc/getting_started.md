@@ -19,14 +19,14 @@ and older are open to StrandHogg, where another app shows its own screen in plac
 
 ## 2. Install
 
-The package is not on pub.dev yet. Add it from GitHub, at a fixed version:
+The package is not on pub.dev yet. Add it from GitHub:
 
 ```yaml
 dependencies:
   app_security_handler:
     git:
       url: https://github.com/gen2-eslam/app_security_handler.git
-      ref: 1.11.0
+      ref: main # Or a commit, so that it cannot change under you
 ```
 
 ```bash

@@ -19,7 +19,7 @@ Print `status.details` and look it up in [checks](checks.md#read-a-result). The 
 - `bootloader` with `expiredCertificate`: the clock of the device can be wrong.
 - The check gave no answer for 30 seconds: `timeout`.
 - `bootloader` has no `INTERNET` permission or no network: `noRevocationList`.
-- `hooks` or `debugger` with `noMemoryMap`, `noCodeCheck`, `uncheckedCode:…`, `noLibraryList`, `noThreads`,
+- `hooks`, `memoryTampering` or `debugger` with `noMemoryMap`, `noCodeCheck`, `uncheckedCode:…`, `noLibraryList`, `noThreads`,
   `noOpenFiles` or `noStatus`: the system did not let the app look at itself. An honest device should not do that, so
   please report it with the model and the version.
 - `root`, `debugger`, `emulator` or `appIntegrity` with `noNativeCode`: Android could not load the library
@@ -47,7 +47,7 @@ Print `status.details` and look it up in [checks](checks.md#read-a-result). The 
 | `bootloader` with `selfSignedSystem` | Another system, such as GrapheneOS. See `trustedAndroidBootKeys` in [checks](checks.md#bootloader) |
 | `debugger` with `native` in a release build on Android | A security SDK in your app that attaches to itself |
 | `insecureSettings` with `backup` | Android backs up apps by default. Set `android:allowBackup="false"` |
-| `hooks` with `code:`, `table:` or `method:` | An SDK in your app that changes system code. Compare with the [example app](../example/README.md) |
+| `hooks` or `memoryTampering` with `code:`, `table:` or `method:` | An SDK in your app that changes system code. Compare with the [example app](../example/README.md) |
 
 ## `SecurityGate` does not lock
 

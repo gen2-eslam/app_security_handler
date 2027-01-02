@@ -38,6 +38,10 @@ Future<List<String>> benchmark({int runs = 20}) async {
     final times = <int>[];
     late ThreatStatus status;
     for (var i = 0; i <= runs; i++) {
+      // These share a scan for a second, which would hide how long it takes.
+      if (threat.usesMemoryScan) {
+        await Future<void>.delayed(const Duration(milliseconds: 1100));
+      }
       final watch = Stopwatch()..start();
       status = await security.checkThreat(threat);
       times.add(watch.elapsedMicroseconds);
@@ -54,6 +58,15 @@ Future<List<String>> benchmark({int runs = 20}) async {
     );
   }
 
+  // Both together, with one scan.
+  await Future<void>.delayed(const Duration(milliseconds: 1100));
+  final both = Stopwatch()..start();
+  await Future.wait([
+    security.checkThreat(SecurityThreat.hooks),
+    security.checkMemoryIntegrity(),
+  ]);
+  lines.add('BENCH hooks with memoryTampering ${both.elapsedMilliseconds} ms');
+
   final watch = Stopwatch()..start();
   final all = await security.checkAllThreats();
   final unknown = all.values
@@ -67,6 +80,9 @@ Future<List<String>> benchmark({int runs = 20}) async {
 }
 
 extension on SecurityThreat {
+  bool get usesMemoryScan =>
+      this == SecurityThreat.hooks || this == SecurityThreat.memoryTampering;
+
   bool get isOnlyAnEvent => const {
     SecurityThreat.screenshot,
     SecurityThreat.screenRecording,

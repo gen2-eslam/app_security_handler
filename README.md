@@ -7,8 +7,8 @@
 [![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen)](CONTRIBUTING.md)
 
 Runtime security for Flutter apps on Android and iOS. It finds rooted and jailbroken devices,
-hooking tools, debuggers, changed apps and 25 other risks, protects sensitive screens, and pins
-your server's key. **Every feature is optional: nothing runs until you use it.**
+hooking tools, debuggers, changed apps and 26 other risks, protects sensitive screens, checks
+links and requests from other apps, and pins your server's key. **Every feature is optional: nothing runs until you use it.**
 
 [Documentation](doc/README.md) · [Example](example/README.md) ·
 [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
@@ -31,7 +31,10 @@ your server's key. **Every feature is optional: nothing runs until you use it.**
 | **Connection** | Pin your server's key, or the authorities of your CDN | [Certificate pinning](doc/certificate_pinning.md) |
 | **Server** | Send results to your server, let it decide with Play Integrity and App Attest, or prove one request | [Server](doc/server.md) |
 | **Decision** | Hide the app until the first checks finish, verify again while it is open, and turn many results into one outcome | [Getting started](doc/getting_started.md#wait-for-the-first-checks), [Risk policy](doc/checks.md#one-decision-from-many-results) |
-| **Other apps** | Scan for dangerous apps with your own rules, on Android | [Malware scan](doc/malware_scan.md) |
+| **Memory** | Find changes to the app's own code while it runs | [Memory integrity](doc/memory_integrity.md) |
+| **Other apps** | Scan for dangerous apps with your own rules, or hear about remote control and screen capture from your server. Android | [Malware scan](doc/malware_scan.md), [App access risk](doc/app_access_risk.md) |
+| **Requests** | Rules for links, web pages and their messages, and for what other apps send to your native code | [Deep links](doc/deep_link_security.md), [Web views](doc/webview_security.md), [Android](doc/android_ipc_security.md), [iOS](doc/ios_platform_security.md) |
+| **Before a release** | One command that looks for unsafe settings of your app | [Security audit](doc/application_security_audit.md) |
 
 Not every check exists on both platforms. The [overview](doc/checks.md#overview) shows which.
 
@@ -51,7 +54,7 @@ dependencies:
   app_security_handler:
     git:
       url: https://github.com/gen2-eslam/app_security_handler.git
-      ref: 1.11.0
+      ref: main # Or a commit, so that it cannot change under you
 ```
 
 [Getting started](doc/getting_started.md) has the setup of each platform and where to find the
@@ -80,6 +83,7 @@ Future<void> main() async {
       onRootDetected: (event) => report('root'),
       onJailbreakDetected: (event) => report('jailbreak'),
       onHookDetected: (event) => report('hook'),
+      onMemoryTamperingDetected: (event) => report('changed memory'),
       onUnknown: (event) => report('no answer: ${event.threat.name}'),
       onInitialChecksCompleted: (summary) => print(summary),
     ),
@@ -144,6 +148,24 @@ final client = AppSecurityHandler.pinnedHttpClient(
 await security.copySensitive(password, clearAfter: const Duration(seconds: 30));
 ```
 
+Links come from anyone, so check them before you use them. The package does not see them by itself:
+
+```dart
+final links = DeepLinkPolicy(
+  schemes: {'https'},
+  hosts: {'example.com'},
+  paths: {'/account', '/orders/:id'},
+);
+
+if (security.validateDeepLinkText(link, policy: links).isAllowed) open(link);
+```
+
+Look for unsafe settings of your app before a release:
+
+```bash
+dart run app_security_handler:audit
+```
+
 `unknown` means that a check could not run, so do not treat it as safe.
 
 **Give testers their own build.** A release build can lock them out, because they use emulators
@@ -178,6 +200,7 @@ are [your app's part](doc/app_security_guide.md).
   [server verification](doc/server_verification.md).
 - Honest users can be `detected` too. Test your release build on real devices, and start by
   only logging the results before you lock anyone out.
+- Links, web views and requests from other apps are only checked if your app passes them to a policy.
 - Some iOS checks have not been tested on a real device with a jailbreak.
 
 Read [all limits](doc/limits.md) before you block users.

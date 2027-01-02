@@ -1,12 +1,16 @@
 /// Runtime security for Flutter apps.
 library;
 
+export 'src/access_risk.dart' hide AccessRiskKind;
 export 'src/app_security_handler.dart';
 export 'src/call_state.dart';
 export 'src/certificate_pinning.dart' show CertificatePinningException;
+export 'src/deep_link_policy.dart';
 export 'src/dev_mode_status.dart';
 export 'src/malware_scan.dart';
+export 'src/memory_integrity.dart';
 export 'src/passcode_status.dart';
+export 'src/request_decision.dart';
 export 'src/risk_policy.dart';
 export 'src/screen_protection.dart';
 export 'src/screen_recording_status.dart';
@@ -21,4 +25,6 @@ export 'src/security_reporter.dart';
 export 'src/security_threat.dart' hide isUnsupported;
 export 'src/sensitive_page.dart';
 export 'src/server_verification.dart';
+export 'src/url_rules.dart' show ValueRule;
 export 'src/vpn_status.dart';
+export 'src/web_view_policy.dart';

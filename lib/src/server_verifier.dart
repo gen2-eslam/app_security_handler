@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'access_risk.dart';
 import 'platform/security_platform.dart';
 import 'security_threat.dart';
 import 'server_verification.dart';
@@ -19,10 +20,15 @@ class ServerVerifier {
     this._platform,
     this._settings, {
     Duration maxAge = const Duration(hours: 1),
+    this.onAccessRisk,
   }) : _maxAge = maxAge > _settings.reuseFor ? maxAge : _settings.reuseFor;
 
   final SecurityPlatform _platform;
   final ServerVerification _settings;
+
+  /// Called when [accessRisk] changes: each verdict brings a new one, and a failure
+  /// makes it an old one.
+  final void Function(AccessRiskReport report)? onAccessRisk;
 
   /// How long the repeats trust a good verdict.
   final Duration _maxAge;
@@ -35,12 +41,33 @@ class ServerVerifier {
   final _sinceLast = Stopwatch();
   DateTime _lastTime = DateTime(0);
 
+  AccessRiskReport _accessRisk = const AccessRiskReport.noAnswer();
+
   // For all configurations together, because the app has one App Attest key.
   static int _requests = 0;
   static int _lastKeyNumber = 0;
 
   /// Whether the server answered the newest request with a verdict.
   bool get hasAnswered => !_hasFailed && (_last?.hasVerdict ?? false);
+
+  /// What the newest verdict said about other apps. Not a part of any threat.
+  AccessRiskReport get accessRisk => _accessRisk;
+
+  void _setAccessRisk(AccessRiskReport report) {
+    if (report == _accessRisk) return;
+    _accessRisk = report;
+    onAccessRisk?.call(report);
+  }
+
+  /// Asks the server now, as [check] does without `canReuse`. If that fails, the
+  /// report is an old one or has no answer.
+  Future<AccessRiskReport> checkAccessRisk() async {
+    await _askOnce();
+    return _accessRisk;
+  }
+
+  Future<void> _askOnce() =>
+      _running ??= _ask().whenComplete(() => _running = null);
 
   /// Both clocks, because the first one stops while Android sleeps and the user
   /// can change the second one.
@@ -70,7 +97,7 @@ class ServerVerifier {
     if (canReuse && _last != null && _isYoungerThan(_settings.reuseFor)) {
       return _answerTo(threat, hasFailed: false);
     }
-    await (_running ??= _ask().whenComplete(() => _running = null));
+    await _askOnce();
     return _answerTo(threat);
   }
 
@@ -130,7 +157,7 @@ class ServerVerifier {
     } on PlatformException catch (error) {
       if (error.code != 'appAttestNoKey') rethrow;
       // The server has no key of this app yet, so register one first.
-      await (_running ??= _ask().whenComplete(() => _running = null));
+      await _askOnce();
       return ask();
     }
   }
@@ -146,6 +173,7 @@ class ServerVerifier {
       await _request().timeout(_settings.timeout);
     } catch (error) {
       _hasFailed = true;
+      _setAccessRisk(_accessRisk.outdated());
       // Also an Error: a mistake in the app's own code must not stop the checks.
       _report(error);
     }
@@ -167,6 +195,7 @@ class ServerVerifier {
     final number = ++_requests;
     final challenge = await _settings.challenge();
     _requireLong(challenge);
+    final askedAt = DateTime.now();
     final result = await _platform.requestIntegrityProof(
       challenge,
       androidCloudProjectNumber: _settings.androidCloudProjectNumber,
@@ -196,6 +225,7 @@ class ServerVerifier {
       _sinceLast
         ..reset()
         ..start();
+      _setAccessRisk(AccessRiskReport.of(verdict, askedAt));
     }
   }
 }
