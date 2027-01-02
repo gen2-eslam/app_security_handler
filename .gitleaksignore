@@ -1,0 +1,4 @@
+# Keys made for the tests of certificate pinning, and used nowhere else.
+e914ee3fe0c65b6b6a1f8d5852cc29185676b844:test/fixtures/ec_key.pem:private-key:1
+e914ee3fe0c65b6b6a1f8d5852cc29185676b844:test/fixtures/issued_key.pem:private-key:1
+e914ee3fe0c65b6b6a1f8d5852cc29185676b844:test/fixtures/rsa_key.pem:private-key:1
