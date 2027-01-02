@@ -47,6 +47,7 @@ void main() {
   Widget gate(
     Set<SecurityThreat> lockOn, {
     Set<SecurityThreat> required = const {},
+    ContinuousVerification? continuous,
     bool verifies = true,
     void Function(Set<SecurityThreat>)? onLocked,
     Widget? child,
@@ -61,6 +62,7 @@ void main() {
       verification: verifies
           ? GateVerification(
               required: required,
+              continuous: continuous,
               builder: (_, value) {
                 progress = value;
                 return const Text('wait');
@@ -285,8 +287,11 @@ void main() {
       verdict = const ServerVerdict();
       await retry();
       expect(progress.unavailable, {_root});
-      // The server answered, and left root to the device.
+      // It said nothing about root.
       verdict = const ServerVerdict(isAppGenuine: true);
+      await retry();
+      expect(progress.unavailable, {_root});
+      verdict = const ServerVerdict(isDeviceGenuine: true);
       await retry();
       expect(starts, 1);
 
@@ -394,6 +399,223 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       // Only the check itself still waits.
       await say(tester, _root, 'inactive');
+    });
+  });
+
+  group('continuous verification', () {
+    final events = <String>[];
+    setUp(events.clear);
+
+    ContinuousVerification continuous(
+      GateFailure whenLost, {
+      Duration maxAge = const Duration(minutes: 10),
+      Duration grace = const Duration(minutes: 1),
+    }) => ContinuousVerification(
+      whenLost: whenLost,
+      maxAge: maxAge,
+      grace: grace,
+      retryEvery: const Duration(seconds: 20),
+      onLost: (threats) => events.add('lost ${threats.single.name}'),
+      onRestored: () => events.add('back'),
+    );
+
+    /// From now on each check of root gives this.
+    Map<String, Object?> answer = const {};
+    var checks = 0;
+    void answerWith(String state, [List<String> details = const []]) =>
+        answer = {'state': state, 'details': details};
+
+    Future<void> open(
+      WidgetTester tester,
+      ContinuousVerification? value,
+    ) async {
+      // Only the gate asks again, and not the stream.
+      handler.configure(SecurityConfig(recheckInterval: null));
+      checks = 0;
+      answerWith('inactive');
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method != 'checkThreat') return null;
+        checks++;
+        return answer;
+      });
+      await tester.pumpWidget(
+        gate({_root}, required: {_root}, continuous: value),
+      );
+      await settle(tester);
+      expect(find.text('app'), findsOneWidget);
+      expect(starts, 1);
+    }
+
+    Future<void> wait(WidgetTester tester, Duration time) async {
+      await tester.pump(time);
+      await settle(tester);
+    }
+
+    testGate('is off by default', (tester) async {
+      await open(tester, null);
+      answerWith('unknown');
+      await wait(tester, const Duration(hours: 5));
+      expect(checks, 1);
+      expect(find.text('app'), findsOneWidget);
+    });
+
+    testGate('asks again when an answer is old', (tester) async {
+      await open(tester, continuous(GateFailure.close));
+      await wait(tester, const Duration(minutes: 9));
+      expect(checks, 1);
+      await wait(tester, const Duration(minutes: 1));
+      expect(checks, 2);
+      await wait(tester, const Duration(minutes: 10));
+      expect(checks, 3);
+      expect(events, isEmpty);
+      expect(find.text('app'), findsOneWidget);
+    });
+
+    testGate('covers the app after the grace, and keeps its state', (
+      tester,
+    ) async {
+      await open(tester, continuous(GateFailure.close));
+      answerWith('unknown', ['timeout']);
+      await wait(tester, const Duration(minutes: 10));
+      expect(find.text('app'), findsOneWidget);
+      for (var i = 0; i < 3; i++) {
+        await wait(tester, const Duration(seconds: 20));
+      }
+      expect(events, ['lost root']);
+      expect(find.text('app'), findsNothing);
+      expect(find.text('wait'), findsOneWidget);
+      expect(progress.unavailable, {_root});
+
+      // By itself, without the user.
+      answerWith('inactive');
+      await wait(tester, const Duration(seconds: 20));
+      expect(find.text('app'), findsOneWidget);
+      expect(events, ['lost root', 'back']);
+      expect(starts, 1);
+    });
+
+    testGate('comes back with the button', (tester) async {
+      await open(tester, continuous(GateFailure.close, grace: Duration.zero));
+      answerWith('unknown');
+      await wait(tester, const Duration(minutes: 10));
+      await wait(tester, Duration.zero);
+      expect(find.text('wait'), findsOneWidget);
+      answerWith('inactive');
+      progress.retry!();
+      await settle(tester);
+      expect(find.text('app'), findsOneWidget);
+    });
+
+    testGate('a short gap is no loss', (tester) async {
+      await open(tester, continuous(GateFailure.close));
+      answerWith('unknown');
+      await wait(tester, const Duration(minutes: 10));
+      answerWith('inactive');
+      await wait(tester, const Duration(seconds: 20));
+      await wait(tester, const Duration(minutes: 5));
+      expect(events, isEmpty);
+      expect(find.text('app'), findsOneWidget);
+    });
+
+    testGate('can leave the app open', (tester) async {
+      await open(tester, continuous(GateFailure.stayOpen));
+      answerWith('unknown');
+      await wait(tester, const Duration(minutes: 10));
+      await wait(tester, const Duration(minutes: 1));
+      expect(events, ['lost root']);
+      expect(find.text('app'), findsOneWidget);
+    });
+
+    testGate('a threat that it finds locks at once', (tester) async {
+      await open(tester, continuous(GateFailure.stayOpen));
+      answerWith('active');
+      await wait(tester, const Duration(minutes: 10));
+      expect(find.text('locked root'), findsOneWidget);
+    });
+
+    testGate('verifies before it shows the app after a long time away', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        continuous(GateFailure.close, maxAge: const Duration(milliseconds: 20)),
+      );
+      answerWith('unknown');
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+      ]) {
+        binding.handleAppLifecycleStateChanged(state);
+      }
+      // Real time, and no timer runs, as when the system suspends the app.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 40)),
+      );
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+      expect(find.text('app'), findsNothing);
+      answerWith('inactive');
+      await wait(tester, const Duration(seconds: 20));
+      expect(find.text('app'), findsOneWidget);
+    });
+
+    testGate('a fallback is no answer, and the server brings it back', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      var isDown = false;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => switch (call.method) {
+          'checkThreat' => {'state': 'inactive'},
+          'requestIntegrityProof' => {'type': 'playIntegrity', 'token': 't'},
+          _ => null,
+        },
+      );
+      handler.configure(
+        SecurityConfig(
+          recheckInterval: null,
+          serverVerification: ServerVerification(
+            androidCloudProjectNumber: 1,
+            challenge: () async => '0123456789abcdef',
+            verify: (_) async => isDown
+                ? throw Exception('offline')
+                : const ServerVerdict(isDeviceGenuine: true),
+          ),
+        ),
+      );
+      await tester.pumpWidget(
+        gate(
+          {_root},
+          required: {_root},
+          continuous: continuous(GateFailure.close),
+        ),
+      );
+      await settle(tester);
+      await settle(tester);
+      expect(starts, 1);
+      isDown = true;
+      await wait(tester, const Duration(minutes: 10));
+      await wait(tester, const Duration(minutes: 1));
+      expect(find.text('wait'), findsOneWidget);
+      isDown = false;
+      await wait(tester, const Duration(seconds: 20));
+      await settle(tester);
+      expect(find.text('app'), findsOneWidget);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('leaves no timer behind', (tester) async {
+      await open(tester, continuous(GateFailure.close));
+      answerWith('unknown');
+      await wait(tester, const Duration(minutes: 10));
+      await tester.pumpWidget(const SizedBox());
+      await settle(tester);
     });
   });
 }

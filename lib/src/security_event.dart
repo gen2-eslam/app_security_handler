@@ -147,6 +147,14 @@ extension SecurityEventStatus on SecurityEvent {
   ThreatStatus get threatStatus => switch (this) {
     ThreatEvent(:final status) => status,
     VpnEvent(:final status) => ThreatStatus(state, details: status.interfaces),
+    ScreenshotTakenEvent(event: ScreenshotEvent.unsupported) ||
+    ScreenRecordingEvent(
+      status: ScreenRecordingStatus.unsupported,
+    ) => const ThreatStatus(ThreatState.unknown, details: ['notSupported']),
+    // iOS has no public API for it.
+    DevModeEvent(status: DevModeStatus.unknown)
+        when defaultTargetPlatform == TargetPlatform.iOS =>
+      const ThreatStatus(ThreatState.unknown, details: ['notSupported']),
     _ => ThreatStatus(state),
   };
 }

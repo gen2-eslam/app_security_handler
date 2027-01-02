@@ -16,9 +16,11 @@ import 'screen_protections.dart';
 import 'screen_recording_status.dart';
 import 'screenshot_event.dart';
 import 'screenshot_monitor.dart';
+import 'security_callbacks.dart';
 import 'security_config.dart';
 import 'security_event.dart';
 import 'security_mode.dart';
+import 'security_monitoring.dart';
 import 'security_reporter.dart';
 import 'security_threat.dart';
 import 'sensitive_clipboard.dart';
@@ -59,6 +61,126 @@ class AppSecurityHandler {
   late final _clipboard = SensitiveClipboard(_platform);
   late final _protections = ScreenProtections(_platform);
   final _configured = StreamController<void>.broadcast();
+  final _phase = ValueNotifier(SecurityPhase.stopped);
+  SecurityCallbacks? _callbacks;
+  SecurityMonitoring? _monitoring;
+  List<String> _problems = const [];
+
+  /// Describes your app, starts the checks and calls [callbacks] with what they
+  /// find. This is all that most apps need:
+  ///
+  /// ```dart
+  /// await AppSecurityHandler.instance.initialize(
+  ///   config: SecurityConfig(androidPackageName: 'com.example.app'),
+  ///   callbacks: SecurityCallbacks(onRootDetected: (event) => signOut()),
+  /// );
+  /// ```
+  ///
+  /// When it completes, monitoring runs, but the first checks are usually not done
+  /// and nothing is known about the device. Wait for
+  /// [SecurityInitialization.initialChecks], or use
+  /// [SecurityCallbacks.onInitialChecksCompleted].
+  ///
+  /// It runs the checks in [SecurityConfig.threats]. If that is not set, it runs
+  /// [SecurityThreat.standard] and each threat that has a callback of its own.
+  ///
+  /// You can call it again, for example with another configuration. It then starts
+  /// over: the new callbacks get what is found now, also if the old ones knew it.
+  /// If two calls run at the same time, the last one counts.
+  Future<SecurityInitialization> initialize({
+    required SecurityConfig config,
+    required SecurityCallbacks callbacks,
+  }) async {
+    final before = _monitoring;
+    _monitoring = null;
+    _callbacks = callbacks;
+    configure(config);
+    // Before the old one ends, so that the checks they share go on.
+    final started = startMonitoring();
+    await before?.stop();
+    return started;
+  }
+
+  /// Calls [callbacks] from now on, in place of the ones before. If monitoring runs,
+  /// they first get every result that is there.
+  ///
+  /// [initialize] does this for you. Use it with [configure] and [startMonitoring]
+  /// if these belong to different parts of your app.
+  void attachListener(SecurityCallbacks callbacks) {
+    _callbacks = callbacks;
+    _monitoring?.attach(callbacks);
+  }
+
+  /// Calls nothing any more. Monitoring goes on until [stopMonitoring].
+  void detachListener() {
+    _callbacks = null;
+    _monitoring?.attach(null);
+  }
+
+  /// Starts the checks for the callbacks, with the values given to [configure]. It
+  /// changes nothing if they run already.
+  SecurityInitialization startMonitoring() {
+    var monitoring = _monitoring;
+    if (monitoring == null) {
+      monitoring = SecurityMonitoring(
+        eventsOf: _eventsOf,
+        threats: _followed,
+        callbacks: _callbacks,
+        scan: _startScan,
+        onDone: () => _phase.value = SecurityPhase.monitoring,
+      );
+      _monitoring = monitoring;
+      _phase.value = SecurityPhase.checking;
+      monitoring.start();
+    }
+    return SecurityInitialization(
+      initialChecks: monitoring.initialChecks,
+      problems: [..._problems, ..._silentCallbacks()],
+    );
+  }
+
+  /// Stops the checks for the callbacks, and calls none of them any more. Streams,
+  /// `SecurityGate` and reports have their own listeners and go on.
+  Future<void> stopMonitoring() async {
+    final monitoring = _monitoring;
+    _monitoring = null;
+    _phase.value = SecurityPhase.stopped;
+    await monitoring?.stop();
+  }
+
+  /// Checks again now everything that someone listens to. Only what changed is
+  /// reported. For an answer that you can wait for, use [checkThreat].
+  void refresh() {
+    _threats.recheck();
+    _vpnMonitor.refresh();
+    _passcodeMonitor.refresh();
+    _devModeMonitor.refresh();
+  }
+
+  /// How far the monitoring for the callbacks is. It is not a security verdict.
+  ValueListenable<SecurityPhase> get phase => _phase;
+
+  Set<SecurityThreat> _followed() => {
+    ..._threats.enabled,
+    if (!_threats.hasOwnChoice) ...?_callbacks?.threats,
+  };
+
+  Future<MalwareScan>? _startScan() {
+    final rules = _threats.malwareRules;
+    return rules == null || defaultTargetPlatform != TargetPlatform.android
+        ? null
+        : scanForMalware(rules);
+  }
+
+  /// Callbacks that can never be called.
+  List<String> _silentCallbacks() => [
+    for (final threat
+        in _callbacks?.threats.difference(_followed()) ?? <SecurityThreat>{})
+      'There is a callback for ${threat.name}, but SecurityConfig.threats does '
+          'not have it',
+    if (_callbacks?.onMalwareDetected != null && _threats.malwareRules == null)
+      'onMalwareDetected needs SecurityConfig.malwareRules',
+  ];
 
   /// Checks once whether a VPN is running.
   ///
@@ -211,6 +333,13 @@ class AppSecurityHandler {
   void configure(SecurityConfig config) {
     _threats.config = config;
     _protections.isAllowed = config.mode == SecurityMode.production;
+    _problems = config.problems;
+    if (kDebugMode) {
+      for (final problem in config.mistakes) {
+        debugPrint('app_security_handler: $problem.');
+      }
+    }
+    _monitoring?.follow();
     _configured.add(null);
   }
 
@@ -246,13 +375,13 @@ class AppSecurityHandler {
     bool canReuse = false,
   }) async => switch (threat) {
     SecurityThreat.vpn => await ThreatChecker.limited(
-      checkVpn().then((status) => VpnEvent(status).threatStatus),
+      checkVpn().then((status) => _now(VpnEvent(status))),
     ),
     SecurityThreat.passcodeNotSet => await ThreatChecker.limited(
-      checkPasscode().then((status) => PasscodeEvent(status).threatStatus),
+      checkPasscode().then((status) => _now(PasscodeEvent(status))),
     ),
     SecurityThreat.devMode => await ThreatChecker.limited(
-      checkDevMode().then((status) => DevModeEvent(status).threatStatus),
+      checkDevMode().then((status) => _now(DevModeEvent(status))),
     ),
     _ when threat.onlyEvents => const ThreatStatus(
       ThreatState.unknown,
@@ -260,6 +389,9 @@ class AppSecurityHandler {
     ),
     _ => await _threats.check(threat, canReuse: canReuse),
   };
+
+  static ThreatStatus _now(SecurityEvent event) =>
+      event.threatStatus.at(DateTime.now());
 
   /// Checks once for every threat in `SecurityConfig.threats`, by default
   /// [SecurityThreat.standard]. It completes when all the checks have finished.

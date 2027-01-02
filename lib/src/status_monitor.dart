@@ -42,6 +42,12 @@ class StatusMonitor<T extends Object> {
   int _running = 0;
   T? _last;
 
+  /// Whether [_last] is from a configuration that does not count any more.
+  bool _isOutdated = false;
+
+  /// Those who joined meanwhile. They need the next answer, also if it is the same.
+  final _waiting = <MultiStreamController<T>>{};
+
   /// Grows with every check and native event, so that a slow check cannot
   /// replace a newer answer.
   int _latest = 0;
@@ -52,12 +58,17 @@ class StatusMonitor<T extends Object> {
   /// status, if it is known.
   late final Stream<T> streamWithCurrent = Stream.multi((controller) {
     final last = _last;
-    if (last != null) controller.add(last);
+    if (last != null) {
+      _isOutdated ? _waiting.add(controller) : controller.add(last);
+    }
     final subscription = stream.listen(
       controller.add,
       onError: controller.addError,
     );
-    controller.onCancel = subscription.cancel;
+    controller.onCancel = () {
+      _waiting.remove(controller);
+      return subscription.cancel();
+    };
   }, isBroadcast: true);
 
   void _start() {
@@ -81,8 +92,11 @@ class StatusMonitor<T extends Object> {
   }
 
   /// Checks again now if someone listens, and reads the interval again.
-  void refresh() {
+  ///
+  /// With [isOutdated], nobody who joins gets the last answer any more.
+  void refresh({bool isOutdated = false}) {
     if (_lifecycle == null) return;
+    if (isOutdated) _isOutdated = true;
     _startTimer();
     _recheck();
   }
@@ -108,6 +122,7 @@ class StatusMonitor<T extends Object> {
     _lifecycle = null;
     _latest++;
     _last = null;
+    _isOutdated = false;
     final nativeEvents = _nativeEvents;
     _nativeEvents = null;
     await nativeEvents?.cancel();
@@ -130,7 +145,15 @@ class StatusMonitor<T extends Object> {
 
   void _report(T status) {
     final last = _last;
-    if (last != null && _isSame(last, status)) return;
+    _isOutdated = false;
+    final waiting = _waiting.toList();
+    _waiting.clear();
+    if (last != null && _isSame(last, status)) {
+      for (final each in waiting) {
+        each.add(status);
+      }
+      return;
+    }
     _last = status;
     _controller.add(status);
   }

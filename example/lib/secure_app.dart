@@ -27,13 +27,17 @@ final session = Session();
 final api = Api();
 final monitor = SecurityMonitor();
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // 1. Before every other call.
-  security.configure(securityConfig);
   // 2. Collects the results of all checks for the pages.
-  monitor.start();
+  final started = await security.initialize(
+    config: securityConfig,
+    callbacks: monitor.callbacks,
+  );
+  // Mistakes in the values above, for you and not for the user.
+  started.problems.forEach(debugPrint);
   // 3. Your server sees what was found, and can refuse a payment itself.
   security.startReporting(SecurityReporter(send: api.sendReports));
   // 4. For the whole app. The other protections are only for sensitive pages.
@@ -59,6 +63,9 @@ final securityConfig = SecurityConfig(
     SecurityThreat.trafficInterception,
     SecurityThreat.untrustedKeyboard,
   },
+  // Android: looks once at the other apps when yours starts. TODO: read
+  // doc/malware_scan.md first, because Google Play has rules for it.
+  // malwareRules: MalwareRules(signals: MalwareRules.bankingTrojanSignals),
   // TODO: the strongest check, because your server decides. See
   // doc/server_verification.md.
   // serverVerification: ServerVerification(...),
@@ -72,8 +79,34 @@ const lockOn = {
   SecurityThreat.appIntegrity,
 };
 
-/// Stops a payment, but not the app.
-const refusePaymentOn = {...lockOn, SecurityThreat.debugger};
+/// Waits for the first checks, and verifies again while the app is open.
+final gateVerification = GateVerification(
+  builder: (context, progress) => VerifyingPage(progress),
+  required: const {SecurityThreat.root, SecurityThreat.hooks},
+  continuous: ContinuousVerification(
+    // TODO: decide. `close` covers the app if a check cannot answer any more.
+    whenLost: GateFailure.stayOpen,
+    onLost: (threats) => debugPrint('No answer any more: $threats'),
+  ),
+);
+
+/// Decides about a payment. A fresh answer of these three is needed, and the rest
+/// asks the user or only tells the server.
+const paymentPolicy = RiskPolicy(
+  detected: {
+    SecurityThreat.root: RiskOutcome.deny,
+    SecurityThreat.hooks: RiskOutcome.deny,
+    SecurityThreat.appIntegrity: RiskOutcome.deny,
+    SecurityThreat.debugger: RiskOutcome.deny,
+  },
+  required: {SecurityThreat.root, SecurityThreat.hooks},
+  // The server asks for a second proof of who the user is.
+  missing: RiskOutcome.verify,
+  maxAge: Duration(minutes: 1),
+);
+
+/// What is checked again right before a payment.
+const paymentChecks = {...lockOn, SecurityThreat.debugger};
 
 /// Asks the user first. Honest users can have all of these.
 const warnings = {
@@ -91,10 +124,20 @@ const warnings = {
 class SecurityMonitor extends ChangeNotifier {
   final _states = <String, ThreatState>{};
 
-  void start() => security.onSecurityEvent.listen((event) {
-    _states[event.name] = event.state;
-    notifyListeners();
-  }, onError: (Object error) => debugPrint('A check failed: $error'));
+  /// False until every check has answered once.
+  bool isReady = false;
+
+  late final callbacks = SecurityCallbacks(
+    onSecurityEvent: (update) {
+      _states[update.threat.name] = update.state;
+      notifyListeners();
+    },
+    onInitialChecksCompleted: (_) {
+      isReady = true;
+      notifyListeners();
+    },
+    onError: (error) => debugPrint('A check failed: $error'),
+  );
 
   /// For testers.
   List<String> get detected => [
@@ -108,22 +151,12 @@ class SecurityMonitor extends ChangeNotifier {
   ];
 
   /// Checks again right now, because the last result can be old.
-  Future<PaymentCheck> checkBeforePayment() async {
-    final names = refusePaymentOn.toList();
-    final results = await Future.wait(names.map(security.checkThreat));
-    List<String> having(ThreatState state) => [
-      for (final (i, result) in results.indexed)
-        if (result.state == state) names[i].name,
-    ];
-    return (
-      detected: having(ThreatState.detected),
-      unknown: having(ThreatState.unknown),
-    );
+  Future<RiskAssessment> checkBeforePayment() async {
+    final threats = paymentChecks.toList();
+    final results = await Future.wait(threats.map(security.checkThreat));
+    return paymentPolicy.evaluate(Map.fromIterables(threats, results));
   }
 }
-
-/// `unknown` is not safe, but it is not proof either: tell your server.
-typedef PaymentCheck = ({List<String> detected, List<String> unknown});
 
 /// Problems of your build, and not of the user.
 Future<void> printInsecureSettings() async {
@@ -165,10 +198,19 @@ class Api {
   /// The server has to check the user, the amount and the account again. A changed
   /// app can send anything. TODO: send an ID with each payment, so that the server
   /// does not pay twice.
-  Future<void> pay(String account, int amount, PaymentCheck check) => _post(
-    '/payments',
-    {'account': account, 'amount': amount, 'uncheckedThreats': check.unknown},
-  );
+  ///
+  /// The outcome is only a hint for it. TODO: with `serverVerification`, send
+  /// `security.proveRequest(...)` too, which a changed app cannot make up. See
+  /// doc/server_verification.md#one-action.
+  Future<void> pay(String account, int amount, RiskAssessment risk) =>
+      _post('/payments', {
+        'account': account,
+        'amount': amount,
+        'risk': risk.outcome.name,
+        'unchecked': [
+          for (final each in {...risk.unavailable, ...risk.missing}) each.name,
+        ],
+      });
 
   Future<void> _post(String path, Object body) async {
     final request = await _client.postUrl(Uri.https(_host, path));
@@ -197,9 +239,35 @@ class SecureApp extends StatelessWidget {
       lockOn: lockOn,
       lockedBuilder: (context, threats) => LockedPage(threats),
       onLocked: (_) => session.signOut(),
+      verification: gateVerification,
       child: child!,
     ),
     home: const HomePage(),
+  );
+}
+
+/// While the first checks run, and when a required one gives no answer.
+class VerifyingPage extends StatelessWidget {
+  const VerifyingPage(this.progress, {super.key});
+
+  final GateProgress progress;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: progress.unavailable.isEmpty
+          ? const CircularProgressIndicator()
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('We could not check this device.'),
+                FilledButton(
+                  onPressed: progress.retry,
+                  child: const Text('Try again'),
+                ),
+              ],
+            ),
+    ),
   );
 }
 
@@ -269,7 +337,11 @@ class TestingBanner extends StatelessWidget {
     builder: (context, _) => ListTile(
       tileColor: Colors.amber,
       title: const Text('TESTING: nothing is locked or blocked'),
-      subtitle: Text('Detected: ${monitor.detected.join(', ')}'),
+      subtitle: Text(
+        monitor.isReady
+            ? 'Detected: ${monitor.detected.join(', ')}'
+            : 'Checking…',
+      ),
     ),
   );
 }
@@ -329,15 +401,16 @@ class _PaymentPageState extends State<PaymentPage> {
   }
 
   Future<String> _tryToPay(String account, int amount) async {
-    final check = await monitor.checkBeforePayment();
-    if (security.mode == SecurityMode.production && check.detected.isNotEmpty) {
-      return 'Payments are off on this device: ${check.detected.join(', ')}';
+    final risk = await monitor.checkBeforePayment();
+    if (security.mode == SecurityMode.production &&
+        risk.outcome == RiskOutcome.deny) {
+      return 'Payments are off on this device.';
     }
     final risks = monitor.activeWarnings;
     if (risks.isNotEmpty && !await _confirm(risks)) return 'Cancelled.';
     // TODO: ask for the fingerprint or face here, with local_auth.
     try {
-      await api.pay(account, amount, check);
+      await api.pay(account, amount, risk);
       return 'Paid.';
     } on HandshakeException {
       // Also a CertificatePinningException. Never try again without the pins.

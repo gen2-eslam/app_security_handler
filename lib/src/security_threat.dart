@@ -193,9 +193,24 @@ enum ThreatSource {
   /// Your server, through `ServerVerification`.
   server,
 
-  /// A check on the device, because your server could not be reached or gave no
-  /// verdict at all. Someone can block the network to cause this.
+  /// A check on the device, because your server gave no verdict on a threat that it
+  /// should decide. Someone can block the network to cause this.
   fallback,
+}
+
+/// Why a result is a [ThreatSource.fallback].
+enum FallbackReason {
+  /// There was no answer: no network, an error, or it took too long.
+  ///
+  /// A good verdict that got too old and could not be renewed ends here too.
+  unreachable,
+
+  /// Your server answered without any verdict.
+  noVerdict,
+
+  /// Your server judged something else, but not this threat, although
+  /// `ServerVerification.decides` has it.
+  notJudged,
 }
 
 /// The result of checking one [SecurityThreat].
@@ -205,6 +220,8 @@ class ThreatStatus {
     this.state, {
     this.details = const [],
     this.source = ThreatSource.local,
+    this.fallbackReason,
+    this.checkedAt,
   });
 
   /// Reads the map sent by the native side. Anything unexpected becomes
@@ -233,6 +250,25 @@ class ThreatStatus {
 
   final ThreatSource source;
 
+  /// Only for [ThreatSource.fallback]. Like [checkedAt], it does not count for `==`.
+  final FallbackReason? fallbackReason;
+
+  /// When the check ran or your server gave the verdict, from the device's clock,
+  /// which can be wrong. Null if nobody noted it.
+  ///
+  /// It does not count for `==`: the same answer at another time is no change.
+  final DateTime? checkedAt;
+
+  /// The same result, with the time of the check.
+  @internal
+  ThreatStatus at(DateTime time) => ThreatStatus(
+    state,
+    details: details,
+    source: source,
+    fallbackReason: fallbackReason,
+    checkedAt: time,
+  );
+
   @override
   bool operator ==(Object other) =>
       other is ThreatStatus &&
@@ -247,3 +283,14 @@ class ThreatStatus {
   String toString() =>
       'ThreatStatus(${state.name}, details: $details, source: ${source.name})';
 }
+
+/// Whether [status] means that this device does not have the check at all, and not
+/// that the check failed.
+@internal
+bool isUnsupported(SecurityThreat threat, ThreatStatus status) =>
+    status.state == ThreatState.unknown &&
+    (status.details.contains('notSupported') ||
+        status.details.contains('onlyEvents')) &&
+    // Android has this check, so a device that cannot answer it is a gap.
+    !(threat == SecurityThreat.bootloader &&
+        defaultTargetPlatform == TargetPlatform.android);

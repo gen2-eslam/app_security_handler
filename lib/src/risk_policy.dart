@@ -83,6 +83,8 @@ class RiskAssessment {
     required this.unsupported,
     required this.isFallback,
     required this.isStale,
+    this.missing = const {},
+    this.stale = const {},
   });
 
   /// The strongest outcome of all.
@@ -101,6 +103,14 @@ class RiskAssessment {
 
   /// Whether the results are older than [RiskPolicy.maxAge].
   final bool isStale;
+
+  /// The threats in [RiskPolicy.required] without the evidence that the policy
+  /// needs: there is no result, no answer, not from the required source, or it is
+  /// too old.
+  final Set<SecurityThreat> missing;
+
+  /// The results that are older than [RiskPolicy.maxAgeOf] allows.
+  final Set<SecurityThreat> stale;
 }
 
 /// Turns the results of the checks into one outcome.
@@ -131,6 +141,10 @@ class RiskPolicy {
     this.fallback = RiskOutcome.allow,
     this.weakLimit = RiskOutcome.verify,
     this.maxAge = const Duration(minutes: 5),
+    this.required = const {},
+    this.requiredFromServer = const {},
+    this.missing = RiskOutcome.verify,
+    this.maxAgeOf = const {},
   });
 
   /// The outcome for each threat that is found.
@@ -153,6 +167,27 @@ class RiskPolicy {
   /// Older results lead at least to [RiskOutcome.retry].
   final Duration maxAge;
 
+  /// The threats that need a clear answer, found or not found. Without one the
+  /// outcome is at least [missing]. That is also so if the map has no result for it,
+  /// for example because the check is not in `SecurityConfig.threats`, if the device
+  /// does not have the check, or if the device answered in place of your server.
+  ///
+  /// Not every check exists on both platforms, so give each platform its own set.
+  final Set<SecurityThreat> required;
+
+  /// Like [required], but only an answer of your server counts.
+  final Set<SecurityThreat> requiredFromServer;
+
+  /// The outcome when [required] evidence is missing. It is never milder than
+  /// [RiskOutcome.monitor].
+  final RiskOutcome missing;
+
+  /// How old the result of a check can be, by [ThreatStatus.checkedAt]. For a check
+  /// of your server, that is when it gave the verdict. An older result, or one
+  /// without a time, leads at least to [RiskOutcome.retry], and does not count for
+  /// [required].
+  final Map<SecurityThreat, Duration> maxAgeOf;
+
   /// [checkedAt] is when you got [results], by default [now].
   RiskAssessment evaluate(
     Map<SecurityThreat, ThreatStatus> results, {
@@ -173,7 +208,7 @@ class RiskPolicy {
         case ThreatState.notDetected:
           break;
         case ThreatState.unknown:
-          (_isUnsupported(threat, status) ? unsupported : unavailable).add(
+          (isUnsupported(threat, status) ? unsupported : unavailable).add(
             threat,
           );
         case ThreatState.detected
@@ -196,6 +231,35 @@ class RiskPolicy {
       );
     }
 
+    bool isOld(SecurityThreat threat) {
+      final limit = maxAgeOf[threat];
+      final status = results[threat];
+      if (limit == null || status == null) return false;
+      final at = status.checkedAt;
+      if (at == null) return true;
+      final age = time.difference(at);
+      return age.isNegative || age > limit;
+    }
+
+    final stale = {
+      for (final threat in maxAgeOf.keys)
+        if (isOld(threat)) threat,
+    };
+    bool isClear(SecurityThreat threat) {
+      final status = results[threat];
+      return status != null &&
+          status.state != ThreatState.unknown &&
+          status.source != ThreatSource.fallback &&
+          !stale.contains(threat) &&
+          (status.source == ThreatSource.server ||
+              !requiredFromServer.contains(threat));
+    }
+
+    final missing = {
+      for (final threat in {...required, ...requiredFromServer})
+        if (!isClear(threat)) threat,
+    };
+
     final isFallback = results.values.any(
       (status) => status.source == ThreatSource.fallback,
     );
@@ -204,13 +268,16 @@ class RiskPolicy {
         for (final each in evidence) each.outcome,
         for (final threat in unavailable) ?unknown[threat],
         if (isFallback) fallback,
-        if (isStale) RiskOutcome.retry,
+        if (isStale || stale.isNotEmpty) RiskOutcome.retry,
+        if (missing.isNotEmpty) ...[this.missing, RiskOutcome.monitor],
       ]),
       evidence: List.unmodifiable(evidence),
       unavailable: Set.unmodifiable(unavailable),
       unsupported: Set.unmodifiable(unsupported),
       isFallback: isFallback,
       isStale: isStale,
+      missing: Set.unmodifiable(missing),
+      stale: Set.unmodifiable(stale),
     );
   }
 
@@ -219,13 +286,6 @@ class RiskPolicy {
     SecurityThreat.bootloader,
     SecurityThreat.emulator,
   };
-
-  static bool _isUnsupported(SecurityThreat threat, ThreatStatus status) =>
-      (status.details.contains('notSupported') ||
-          status.details.contains('onlyEvents')) &&
-      // Android has this check, so a device that cannot answer it is a gap.
-      !(threat == SecurityThreat.bootloader &&
-          defaultTargetPlatform == TargetPlatform.android);
 
   RiskOutcome _outcomeOf(SecurityThreat threat) =>
       detected[threat] ?? otherDetected;

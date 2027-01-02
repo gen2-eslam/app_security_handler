@@ -9,6 +9,10 @@ import 'platform/security_platform.dart';
 import 'security_threat.dart';
 import 'server_verification.dart';
 
+/// What the server said about one threat. Without a status the device answers, in
+/// place of the server if there is a reason.
+typedef ServerAnswer = ({ThreatStatus? status, FallbackReason? fallback});
+
 /// Gets a proof from the platform and the verdict on it from the app's server.
 class ServerVerifier {
   ServerVerifier(
@@ -24,11 +28,8 @@ class ServerVerifier {
   final Duration _maxAge;
 
   /// The request that is running now. Checks that start together share it.
-  Future<_Answer?>? _running;
+  Future<void>? _running;
   _Answer? _last;
-
-  /// The newest answer with a verdict, also if the server failed after it.
-  _Answer? _lastVerdict;
   int _lastNumber = 0;
   bool _hasFailed = false;
   final _sinceLast = Stopwatch();
@@ -51,48 +52,55 @@ class ServerVerifier {
   /// Like [check], for the repeats while the app is open. Each request costs
   /// quota, so it only asks the server again when a good verdict gets too old, and
   /// not after a failure.
-  Future<({ThreatStatus? status})?> repeat(SecurityThreat threat) async {
-    if (!hasAnswered) return _badVerdict(threat);
-    final status = _statusOf(_last!, threat);
-    return status?.state != ThreatState.notDetected || _isYoungerThan(_maxAge)
-        ? (status: status)
+  Future<ServerAnswer> repeat(SecurityThreat threat) async {
+    final answer = _answerTo(threat);
+    return !hasAnswered ||
+            answer.status?.state != ThreatState.notDetected ||
+            _isYoungerThan(_maxAge)
+        ? answer
         : check(threat, canReuse: true);
   }
 
-  /// Null if the server did not answer, or gave no verdict at all. The status in
-  /// it is null if the server does not know this threat.
-  ///
-  /// A bad verdict stays until the server gives another one: blocking the network
-  /// must not be a way to end it.
-  Future<({ThreatStatus? status})?> check(
+  /// A bad verdict stays until the server takes it back: blocking the network, or
+  /// an answer about something else, must not be a way to end it.
+  Future<ServerAnswer> check(
     SecurityThreat threat, {
     required bool canReuse,
   }) async {
+    if (canReuse && _last != null && _isYoungerThan(_settings.reuseFor)) {
+      return _answerTo(threat, hasFailed: false);
+    }
+    await (_running ??= _ask().whenComplete(() => _running = null));
+    return _answerTo(threat);
+  }
+
+  ServerAnswer _answerTo(SecurityThreat threat, {bool? hasFailed}) {
+    hasFailed ??= _hasFailed;
     final last = _last;
-    final answer =
-        canReuse && last != null && _isYoungerThan(_settings.reuseFor)
-        ? last
-        : await (_running ??= _ask().whenComplete(() => _running = null));
-    return answer == null || !answer.hasVerdict
-        ? _badVerdict(threat)
-        : (status: _statusOf(answer, threat));
-  }
-
-  /// Null if the last verdict was not bad for [threat].
-  ({ThreatStatus? status})? _badVerdict(SecurityThreat threat) {
-    final last = _lastVerdict;
-    final status = last == null ? null : _statusOf(last, threat);
-    return status?.state == ThreatState.detected ? (status: status) : null;
-  }
-
-  static ThreatStatus? _statusOf(_Answer answer, SecurityThreat threat) =>
-      switch (answer.isGood(threat)) {
-        null => null,
-        final isGood => ThreatStatus(
-          isGood ? ThreatState.notDetected : ThreatState.detected,
+    final said = last?.about(threat);
+    // After a failure only what was bad still counts.
+    if (said != null && (!said.isGood || !hasFailed)) {
+      return (
+        status: ThreatStatus(
+          said.isGood ? ThreatState.notDetected : ThreatState.detected,
           source: ThreatSource.server,
+          checkedAt: said.time,
         ),
-      };
+        fallback: null,
+      );
+    }
+    final FallbackReason? reason;
+    if (last == null || hasFailed) {
+      reason = FallbackReason.unreachable;
+    } else if (!last.hasVerdict) {
+      reason = FallbackReason.noVerdict;
+    } else if (_settings.decides.contains(threat) && !last.leaves(threat)) {
+      reason = FallbackReason.notJudged;
+    } else {
+      reason = null;
+    }
+    return (status: null, fallback: reason);
+  }
 
   /// A proof for the app's server that is bound to [request]. It is never used
   /// twice, and nothing takes its place if it fails.
@@ -133,14 +141,13 @@ class ServerVerifier {
     }
   }
 
-  Future<_Answer?> _ask() async {
+  Future<void> _ask() async {
     try {
-      return await _request().timeout(_settings.timeout);
+      await _request().timeout(_settings.timeout);
     } catch (error) {
       _hasFailed = true;
       // Also an Error: a mistake in the app's own code must not stop the checks.
       _report(error);
-      return null;
     }
   }
 
@@ -156,7 +163,7 @@ class ServerVerifier {
     }
   }
 
-  Future<_Answer> _request() async {
+  Future<void> _request() async {
     final number = ++_requests;
     final challenge = await _settings.challenge();
     _requireLong(challenge);
@@ -175,52 +182,83 @@ class ServerVerifier {
         accepted: verdict.isAppGenuine ?? verdict.isAppAttestKeySaved ?? false,
       );
     }
-    final answer = _Answer(verdict, provesBootloader: result.provesBootloader);
     // Also after the timeout, so that the next check can use it.
     if (number > _lastNumber) {
       _lastNumber = number;
-      _last = answer;
-      if (answer.hasVerdict) _lastVerdict = answer;
       _hasFailed = false;
       _lastTime = DateTime.now();
+      _last = _Answer(
+        verdict,
+        _lastTime,
+        provesBootloader: result.provesBootloader,
+        before: _last,
+      );
       _sinceLast
         ..reset()
         ..start();
     }
-    return answer;
   }
 }
 
-class _Answer {
-  _Answer(this._verdict, {required this._provesBootloader});
+typedef _Said = ({bool isGood, DateTime time});
 
-  final ServerVerdict _verdict;
-  final bool _provesBootloader;
+/// The newest verdict, together with what was bad before it and was not taken back.
+class _Answer {
+  _Answer(
+    ServerVerdict verdict,
+    DateTime time, {
+    required this._provesBootloader,
+    _Answer? before,
+  }) : hasVerdict =
+           verdict.isAppGenuine != null ||
+           verdict.isDeviceGenuine != null ||
+           verdict.isFromStore != null ||
+           verdict.isBootGenuine != null,
+       _app = _newest(verdict.isAppGenuine, time, before?._app),
+       _store = _newest(verdict.isFromStore, time, before?._store),
+       _boot = _newest(verdict.isBootGenuine, time, before?._boot),
+       _device = _newest(
+         verdict.isDeviceGenuine,
+         time,
+         // The boot was the reason for it, and that is fine now.
+         before?._boot?.isGood == false && verdict.isBootGenuine == true
+             ? null
+             : before?._device,
+       );
 
   /// Whether the server judged anything. That it has the key is not a verdict.
-  bool get hasVerdict =>
-      _verdict.isAppGenuine != null ||
-      _verdict.isDeviceGenuine != null ||
-      _verdict.isFromStore != null ||
-      _verdict.isBootGenuine != null;
+  final bool hasVerdict;
+  final bool _provesBootloader;
+  final _Said? _app;
+  final _Said? _device;
+  final _Said? _store;
+  final _Said? _boot;
 
-  bool? isGood(SecurityThreat threat) => switch (threat) {
-    SecurityThreat.appIntegrity => _verdict.isAppGenuine,
-    SecurityThreat.unofficialStore => _verdict.isFromStore,
-    SecurityThreat.bootloader when _verdict.isBootGenuine != null =>
-      _verdict.isBootGenuine,
+  static _Said? _newest(bool? isGood, DateTime time, _Said? before) =>
+      isGood != null
+      ? (isGood: isGood, time: time)
+      : before != null && !before.isGood
+      ? before
+      : null;
+
+  _Said? about(SecurityThreat threat) => leaves(threat)
+      ? null
+      : switch (threat) {
+          SecurityThreat.appIntegrity => _app,
+          SecurityThreat.unofficialStore => _store,
+          SecurityThreat.bootloader => _boot ?? _device,
+          SecurityThreat.root || SecurityThreat.emulator => _device,
+          _ => null,
+        };
+
+  /// Whether the verdict on the device is there, but says nothing about [threat].
+  bool leaves(SecurityThreat threat) => switch (threat) {
     // The start of the device already explains why Google refused it.
-    SecurityThreat.root || SecurityThreat.emulator
-        when _verdict.isBootGenuine == false &&
-            _verdict.isDeviceGenuine == false =>
-      null,
+    SecurityThreat.root || SecurityThreat.emulator =>
+      _boot?.isGood == false && _device?.isGood == false,
     // A good device can still be unlocked if Google did not ask its hardware.
-    SecurityThreat.bootloader
-        when !_provesBootloader && _verdict.isDeviceGenuine == true =>
-      null,
-    SecurityThreat.root ||
-    SecurityThreat.bootloader ||
-    SecurityThreat.emulator => _verdict.isDeviceGenuine,
-    _ => null,
+    SecurityThreat.bootloader =>
+      _boot == null && !_provesBootloader && _device?.isGood == true,
+    _ => false,
   };
 }
